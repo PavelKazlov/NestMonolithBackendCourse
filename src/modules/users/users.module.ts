@@ -2,8 +2,8 @@ import { Module } from '@nestjs/common';
 import { TypeOrmModule } from '@nestjs/typeorm';
 
 import {
-  NoopUserActivationHook,
   UserActivationHook,
+  UserActivationHooks,
 } from './user-activation.hook';
 import { User } from './user.entity';
 import { UsersService } from './users.service';
@@ -18,9 +18,11 @@ import { UsersService } from './users.service';
   imports: [TypeOrmModule.forFeature([User])],
   providers: [
     UsersService,
-    // Точка расширения для RBAC (1.1): здесь поменяется только useClass/useExisting.
-    { provide: UserActivationHook, useClass: NoopUserActivationHook },
+    UserActivationHooks,
+    // UsersService просит порт `UserActivationHook`, а получает реестр.
+    // Обработчики в реестр добавляют другие модули (RBAC, задание 1.1).
+    { provide: UserActivationHook, useExisting: UserActivationHooks },
   ],
-  exports: [UsersService],
+  exports: [UsersService, UserActivationHooks],
 })
 export class UsersModule {}

@@ -23,7 +23,7 @@ Content-Type: application/json
 
 {
   "email": "  Demo@Example.COM ",
-  "password": "секрет12"
+  "password": "Password123"
 }
 
 ### Повтор на тот же адрес в другом регистре → 409 email_taken
@@ -32,7 +32,7 @@ Content-Type: application/json
 
 {
   "email": "DEMO@example.com",
-  "password": "секрет12"
+  "password": "Password123"
 }
 
 ########################################################################
@@ -46,7 +46,7 @@ Content-Type: application/json
 
 {
   "email": "otp-{{$timestamp}}@example.com",
-  "password": "секрет12"
+  "password": "Password123"
 }
 
 ### Подтверждение кодом. Код возьмите из письма в Mailpit (http://localhost:8025).
@@ -88,7 +88,7 @@ Content-Type: application/json
 
 {
   "email": "link-{{$timestamp}}@example.com",
-  "password": "секрет12"
+  "password": "Password123"
 }
 
 ### Ссылка в письме: http://localhost:5174/register/confirm#token=<43 символа>.
@@ -114,7 +114,7 @@ Content-Type: application/json
 
 {
   "email": "not-an-email",
-  "password": "секрет12"
+  "password": "Password123"
 }
 
 ### Пароль не проходит политику (нет цифры, короче 8)
@@ -132,7 +132,7 @@ Content-Type: application/json
 
 {
   "email": "{{email}}",
-  "password": "секрет12",
+  "password": "Password123",
   "role": "admin"
 }
 

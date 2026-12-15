@@ -109,4 +109,6 @@ export interface Config {
   LOGIN_RATE_TTL?: number;
   REFRESH_RATE_LIMIT?: number;
   REFRESH_RATE_TTL?: number;
+  /** UUID пользователя, который при начальной загрузке RBAC получит роль `admin`. */
+  RBAC_BOOTSTRAP_ADMIN_USER_ID?: string;
 }

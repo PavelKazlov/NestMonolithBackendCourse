@@ -23,7 +23,7 @@ export class LoginDto {
   @MaxLength(254, { message: 'email must be at most 254 characters long' })
   email!: string;
 
-  @ApiProperty({ example: 'секрет12', maxLength: PASSWORD_MAX_LENGTH })
+  @ApiProperty({ example: 'Password123', maxLength: PASSWORD_MAX_LENGTH })
   @IsString({ message: 'password must be a string' })
   @MinLength(1, { message: 'password must not be empty' })
   @MaxLength(PASSWORD_MAX_LENGTH, {

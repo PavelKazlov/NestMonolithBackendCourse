@@ -8,7 +8,7 @@
 ###   docker compose up -d          — Postgres (:5433) и Mailpit (UI http://localhost:8025)
 ###   npm run start:dev             — миграции применятся при старте
 ### Пользователь: зарегистрируйте и подтвердите его через http/1.0-registration.http
-### (или выключите REGISTRATION_CONFIRMATION_ENABLED). Ниже — demo@example.com / секрет12.
+### (или выключите REGISTRATION_CONFIRMATION_ENABLED). Ниже — demo@example.com / Password123.
 ###
 ### Режим входа задаётся в .env и требует перезапуска:
 ###   LOGIN_EMAIL_CONFIRMATION_ENABLED=false                     — сценарий 1 (сразу cookies)
@@ -19,7 +19,7 @@
 
 @baseUrl = http://localhost:3007
 @email = demo@example.com
-@password = секрет12
+@password = Password123
 
 ########################################################################
 ### Сценарий 1. Вход без подтверждения → 204 и две cookies.

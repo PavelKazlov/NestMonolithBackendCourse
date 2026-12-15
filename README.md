@@ -45,7 +45,7 @@ src/
 │   ├── throttler/   # Rate limiting: named limits, 429 + Retry-After
 │   └── app/         # Root module + app.setup (shared by main.ts and e2e)
 ├── database/        # TypeORM CLI data-source and migrations
-├── modules/         # Feature modules: users, auth (registration 1.0)
+├── modules/         # Feature modules: users, auth (1.0 registration, 1.2 login), rbac (1.1)
 └── main.ts          # Entry point
 ```
 

@@ -143,9 +143,10 @@ describe('App infrastructure (e2e)', () => {
 
       expect(res.statusCode).toBe(200);
       // auth-tokens регистрирует TokenService (1.2): подпись и проверка JWT работают.
+      // rbac регистрирует RbacModule (1.1): снимок политики загружен и актуален.
       expect(res.json()).toEqual({
         status: 'ok',
-        checks: { database: 'up', 'auth-tokens': 'up' },
+        checks: { database: 'up', 'auth-tokens': 'up', rbac: 'up' },
       });
     });
   });
