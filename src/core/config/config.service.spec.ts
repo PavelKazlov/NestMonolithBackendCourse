@@ -224,3 +224,30 @@ describe('ConfigService', () => {
     expect(config.get('SMTP_SECURE')).toBe(false);
   });
 });
+
+describe('configValidationSchema: RBAC (1.1)', () => {
+  const validate = (env: Record<string, unknown>) =>
+    configValidationSchema.validate(env, { allowUnknown: true });
+  const id = '0c8b3a52-2a64-4ad0-9f0a-6d2c1b7e1a11';
+
+  it('RBAC_BOOTSTRAP_ADMIN_USER_ID необязателен, пустая строка = не задан', () => {
+    expect(validate(baseEnv).error).toBeUndefined();
+    expect(
+      validate({ ...baseEnv, RBAC_BOOTSTRAP_ADMIN_USER_ID: '' }).value
+        ?.RBAC_BOOTSTRAP_ADMIN_USER_ID,
+    ).toBeUndefined();
+    expect(
+      validate({ ...baseEnv, RBAC_BOOTSTRAP_ADMIN_USER_ID: id }).value
+        ?.RBAC_BOOTSTRAP_ADMIN_USER_ID,
+    ).toBe(id);
+  });
+
+  it('не UUID — ошибка при старте, а не тихий пропуск загрузки', () => {
+    expect(
+      validate({
+        ...baseEnv,
+        RBAC_BOOTSTRAP_ADMIN_USER_ID: 'admin@example.com',
+      }).error?.message,
+    ).toContain('RBAC_BOOTSTRAP_ADMIN_USER_ID');
+  });
+});

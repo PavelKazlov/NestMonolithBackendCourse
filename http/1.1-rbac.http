@@ -1,0 +1,252 @@
+### Запросы для демонстрации задания 1.1 «RBAC».
+### Открываются расширением REST Client (VS Code) или HTTP Client (JetBrains).
+### Клиент хранит cookies из Set-Cookie: после входа access_token уходит сам.
+###
+### Подготовка (один раз):
+###   1. docker compose up -d; npm run start:dev
+###   2. Зарегистрируйте двух пользователей через http/1.0-registration.http
+###      (или с REGISTRATION_CONFIRMATION_ENABLED=false — сразу active):
+###      admin@example.com и demo@example.com, пароль Password123.
+###   3. id администратора: из ответа регистрации или
+###      docker exec mnt-postgres psql -U <POSTGRES_USER> -d app -c "select id, email from users"
+###   4. В .env: RBAC_BOOTSTRAP_ADMIN_USER_ID=<id admin>, перезапуск.
+###      В логе: rbac.bootstrap.completed (роли user и admin созданы,
+###      admin получил admin, demo — user).
+### Чтобы повторить начальную загрузку с нуля, очистите таблицы RBAC:
+###   TRUNCATE grant_actions, grants, permission_actions, permissions, roles, user_roles;
+###   UPDATE rbac_policy_state SET version = version + 1;
+### и перезапустите приложение.
+
+@baseUrl = http://localhost:3007
+@password = Password123
+
+########################################################################
+### 0. Без сессии → 401 invalid_session (раньше RBAC, не 403).
+########################################################################
+
+### Сначала выйдите, чтобы cookie не было.
+POST {{baseUrl}}/auth/logout
+
+###
+GET {{baseUrl}}/admin/rbac/roles
+
+########################################################################
+### 1. Обычный пользователь: 403 forbidden (нет rbac@manage).
+########################################################################
+
+POST {{baseUrl}}/auth/login
+Content-Type: application/json
+
+{ "email": "demo@example.com", "password": "{{password}}" }
+
+### 403 forbidden: без списка ролей и требуемого права в ответе.
+GET {{baseUrl}}/admin/rbac/roles
+
+### 403, а не 404, даже для несуществующего пользователя: право
+### проверяется раньше поиска записи, по ответу нельзя перебирать id.
+GET {{baseUrl}}/admin/rbac/users/00000000-0000-4000-8000-000000000000/roles
+
+### 403, а не 400: guard срабатывает раньше валидации тела.
+POST {{baseUrl}}/admin/rbac/roles
+Content-Type: application/json
+
+{ "name": "!!!" }
+
+########################################################################
+### 2. Администратор: просмотр политики после начальной загрузки.
+########################################################################
+
+POST {{baseUrl}}/auth/login
+Content-Type: application/json
+
+{ "email": "admin@example.com", "password": "{{password}}" }
+
+### Роли user и admin. Скопируйте их id в переменные ниже.
+GET {{baseUrl}}/admin/rbac/roles
+
+### rbac: [manage]; users: [delete, delete_any, list, read, read_any, update, update_any]
+GET {{baseUrl}}/admin/rbac/permissions
+
+### Три назначения: user → users [delete, read, update];
+### admin → rbac [manage]; admin → users allActions: true, actions: [].
+GET {{baseUrl}}/admin/rbac/grants
+
+@adminRoleId = ВСТАВЬТЕ_ID_РОЛИ_ADMIN
+@userRoleId = ВСТАВЬТЕ_ID_РОЛИ_USER
+@adminUserId = ВСТАВЬТЕ_ID_ПОЛЬЗОВАТЕЛЯ_ADMIN
+@demoUserId = ВСТАВЬТЕ_ID_ПОЛЬЗОВАТЕЛЯ_DEMO
+
+### Роли пользователя demo: [user]
+GET {{baseUrl}}/admin/rbac/users/{{demoUserId}}/roles
+
+########################################################################
+### 3. Роли: создание, нормализация, конфликты.
+########################################################################
+
+### 201: name → "support", пустое описание → null. Версия политики + 1.
+# @name createRole
+POST {{baseUrl}}/admin/rbac/roles
+Content-Type: application/json
+
+{ "name": "  Support ", "description": "   " }
+
+@supportRoleId = {{createRole.response.body.id}}
+
+### Имя занято (после нормализации) → 409 role_name_taken.
+POST {{baseUrl}}/admin/rbac/roles
+Content-Type: application/json
+
+{ "name": "SUPPORT" }
+
+### Невалидное имя → 400 validation_failed.
+POST {{baseUrl}}/admin/rbac/roles
+Content-Type: application/json
+
+{ "name": "1-support" }
+
+### PUT — полная замена: description не передан → станет null.
+PUT {{baseUrl}}/admin/rbac/roles/{{supportRoleId}}
+Content-Type: application/json
+
+{ "name": "support-l2" }
+
+### Роль с пользователями → 409 role_in_use (каскада нет).
+DELETE {{baseUrl}}/admin/rbac/roles/{{userRoleId}}
+
+### Невалидный id → 400, а не 500 от PostgreSQL.
+DELETE {{baseUrl}}/admin/rbac/roles/not-a-uuid
+
+########################################################################
+### 4. Разрешения и действия.
+########################################################################
+
+### 201: name → "files", actions → ["purge", "read", "write"] (нормализованы, отсортированы).
+# @name createPermission
+POST {{baseUrl}}/admin/rbac/permissions
+Content-Type: application/json
+
+{ "name": "Files", "actions": ["Write", " read", "purge"] }
+
+@filesPermissionId = {{createPermission.response.body.id}}
+
+### Повтор действия после нормализации → 400.
+POST {{baseUrl}}/admin/rbac/permissions
+Content-Type: application/json
+
+{ "name": "reports", "actions": ["read", " READ"] }
+
+########################################################################
+### 5. Назначения: явный список и «все действия».
+########################################################################
+
+### support → files [read]: allActions false.
+# @name createGrant
+POST {{baseUrl}}/admin/rbac/grants
+Content-Type: application/json
+
+{
+  "roleId": "{{supportRoleId}}",
+  "permissionId": "{{filesPermissionId}}",
+  "actions": ["read"]
+}
+
+@grantId = {{createGrant.response.body.id}}
+
+### admin → files без actions: allActions true, actions [].
+POST {{baseUrl}}/admin/rbac/grants
+Content-Type: application/json
+
+{ "roleId": "{{adminRoleId}}", "permissionId": "{{filesPermissionId}}" }
+
+### Вторая пара той же роли и разрешения → 409 grant_exists.
+POST {{baseUrl}}/admin/rbac/grants
+Content-Type: application/json
+
+{ "roleId": "{{supportRoleId}}", "permissionId": "{{filesPermissionId}}" }
+
+### Действие не из разрешения → 400 action_not_in_permission.
+PUT {{baseUrl}}/admin/rbac/grants/{{grantId}}
+Content-Type: application/json
+
+{
+  "roleId": "{{supportRoleId}}",
+  "permissionId": "{{filesPermissionId}}",
+  "actions": ["manage"]
+}
+
+### Убрать read, выбранное в назначении support → 409 action_in_use.
+PUT {{baseUrl}}/admin/rbac/permissions/{{filesPermissionId}}
+Content-Type: application/json
+
+{ "name": "files", "actions": ["write", "purge"] }
+
+### Убрать purge — можно: оно есть только у admin через «все действия».
+PUT {{baseUrl}}/admin/rbac/permissions/{{filesPermissionId}}
+Content-Type: application/json
+
+{ "name": "files", "actions": ["read", "write"] }
+
+### Разрешение с назначениями → 409 permission_in_use.
+DELETE {{baseUrl}}/admin/rbac/permissions/{{filesPermissionId}}
+
+########################################################################
+### 6. Роли пользователя и динамическое обновление.
+########################################################################
+
+### demo получает user и support (объединение прав двух ролей).
+PUT {{baseUrl}}/admin/rbac/users/{{demoUserId}}/roles
+Content-Type: application/json
+
+{ "roleIds": ["{{userRoleId}}", "{{supportRoleId}}"] }
+
+### Несуществующая роль → 404 role_not_found; повтор → 400.
+PUT {{baseUrl}}/admin/rbac/users/{{demoUserId}}/roles
+Content-Type: application/json
+
+{ "roleIds": ["{{userRoleId}}", "{{userRoleId}}"] }
+
+### Динамика без перезапуска: дайте demo роль admin...
+PUT {{baseUrl}}/admin/rbac/users/{{demoUserId}}/roles
+Content-Type: application/json
+
+{ "roleIds": ["{{adminRoleId}}"] }
+
+### ...войдите demo — тот же GET теперь 200. Снимите роль (войдя снова
+### админом) — со следующего запроса demo опять получит 403, без нового входа.
+POST {{baseUrl}}/auth/login
+Content-Type: application/json
+
+{ "email": "demo@example.com", "password": "{{password}}" }
+
+###
+GET {{baseUrl}}/admin/rbac/roles
+
+########################################################################
+### 7. Инвариант: в системе остаётся носитель rbac@manage.
+### Выполняйте под админом и при ЕДИНСТВЕННОМ администраторе
+### (верните demo роль user, если давали admin).
+########################################################################
+
+POST {{baseUrl}}/auth/login
+Content-Type: application/json
+
+{ "email": "admin@example.com", "password": "{{password}}" }
+
+###
+PUT {{baseUrl}}/admin/rbac/users/{{demoUserId}}/roles
+Content-Type: application/json
+
+{ "roleIds": ["{{userRoleId}}"] }
+
+### Снять admin с себя → 409 last_rbac_manager. Транзакция откатилась,
+### версия политики не изменилась.
+PUT {{baseUrl}}/admin/rbac/users/{{adminUserId}}/roles
+Content-Type: application/json
+
+{ "roleIds": [] }
+
+########################################################################
+### 8. Readiness: rbac = up (снимок загружен и совпадает с версией в БД).
+########################################################################
+
+GET {{baseUrl}}/health/ready

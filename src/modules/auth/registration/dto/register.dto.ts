@@ -44,7 +44,7 @@ export class RegisterDto {
    * Политику проверяет `@IsPasswordPolicy()`, см. password-policy.ts.
    */
   @ApiProperty({
-    example: 'секрет12',
+    example: 'Password123',
     minLength: PASSWORD_MIN_LENGTH,
     maxLength: PASSWORD_MAX_LENGTH,
     description:

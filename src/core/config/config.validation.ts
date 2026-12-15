@@ -230,6 +230,19 @@ export const configValidationSchema = Joi.object<Config>({
   REFRESH_RATE_TTL: Joi.number().integer().min(1).optional().default(60000),
 
   /**
+   * RBAC (задание 1.1)
+   */
+  // Существующий пользователь, которому начальная загрузка RBAC назначит роль
+  // `admin`. Нужен один раз: при первом старте с пустой конфигурацией RBAC.
+  // Не задан → загрузка не выполняется (в лог пишется ошибка): роли без
+  // администратора создавать нельзя, иначе `rbac@manage` не получит никто
+  // и исправить это через API будет невозможно.
+  RBAC_BOOTSTRAP_ADMIN_USER_ID: Joi.string()
+    .empty('')
+    .guid({ separator: '-' })
+    .optional(),
+
+  /**
    * Registration (задание 1.0)
    */
   // Флаг сценария «регистрация». По умолчанию выключен: аккаунт активен сразу.
