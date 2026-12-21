@@ -7,6 +7,10 @@ export enum RateLimit {
   Login = 'login',
   /** 1.2: `POST /auth/refresh` — 30 запросов с IP за минуту. */
   Refresh = 'refresh',
+  /** 1.4: свой профиль и фото — 120 запросов ПОЛЬЗОВАТЕЛЯ за минуту. */
+  ProfileSelf = 'profile_self',
+  /** 1.4: чужие профили и фото — 60 запросов пользователя за минуту. */
+  ProfileForeign = 'profile_foreign',
 }
 
 const RATE_LIMITS_KEY = 'app:rate-limits';

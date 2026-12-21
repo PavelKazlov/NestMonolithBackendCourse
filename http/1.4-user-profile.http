@@ -1,0 +1,104 @@
+### Запросы для демонстрации задания 1.4 «Просмотр данных пользователя».
+### Открываются расширением REST Client (VS Code) или HTTP Client (JetBrains).
+###
+### Подготовка:
+###   1. open -a Docker; docker compose up -d; npm run start:dev
+###      (в .env — блок «Профиль пользователя» из .env.example)
+###   2. Пользователи из 1.1: admin@example.com (роль admin: users@read + users@read_any),
+###      test2@example.com и test3@example.com (роль user: только users@read),
+###      пароль Password123.
+###   3. Узнать id пользователей:
+###      docker exec mnt-postgres psql -U postgres -d app -c "select id, email, status from users order by email"
+###
+### ВАЖНО: REST Client не отправляет Secure-cookie по http://localhost, поэтому
+### запросы С СЕССИЕЙ ниже даны curl-командами с cookie-jar (или Swagger:
+### /docs, тег «users: profile», Try it out). Без сессии — работают и здесь.
+
+@baseUrl = http://localhost:3007
+@test2Id = e2088dfe-0e7f-4c3c-bf14-7318963ae2d6
+
+########################################################################
+### 1. Без сессии → 401 invalid_session (раньше RBAC и формата id).
+########################################################################
+
+GET {{baseUrl}}/users/{{test2Id}}
+
+###
+GET {{baseUrl}}/users/{{test2Id}}
+Cookie: access_token=garbage
+
+### Даже неверный формат id без сессии → 401: guard идёт раньше pipe.
+GET {{baseUrl}}/users/a.b
+
+########################################################################
+### 2. С сессией — curl с cookie-jar (скопируйте в терминал).
+########################################################################
+###
+### Вход:
+###   curl -s -c admin.jar -X POST http://localhost:3007/auth/login -H 'Content-Type: application/json' -d '{"email":"admin@example.com","password":"Password123"}' -w '%{http_code}\n'
+###   curl -s -c test2.jar -X POST http://localhost:3007/auth/login -H 'Content-Type: application/json' -d '{"email":"test2@example.com","password":"Password123"}' -w '%{http_code}\n'
+###
+### Переменные (id из шага 3 подготовки):
+###   T2=e2088dfe-0e7f-4c3c-bf14-7318963ae2d6; T3=2232aceb-9182-4524-be65-75d0d5cd7a5c
+###
+### 2.1 Свой профиль (users@read) → 200, ровно семь полей:
+###   curl -s -b test2.jar http://localhost:3007/users/$T2 -w '\n%{http_code}\n'
+###
+### 2.2 Чужой профиль без users@read_any → 403 permission_denied ДО поиска.
+###     Одинаково для существующего, вымышленного и «своего в верхнем регистре»:
+###   curl -s -b test2.jar http://localhost:3007/users/$T3 -w '\n%{http_code}\n'
+###   curl -s -b test2.jar http://localhost:3007/users/$(uuidgen | tr A-Z a-z) -w '\n%{http_code}\n'
+###   curl -s -b test2.jar http://localhost:3007/users/$(echo $T2 | tr a-z A-Z) -w '\n%{http_code}\n'
+###
+### 2.3 Неверный формат id (после допуска) → 400 invalid_user_id:
+###   curl -s -b test2.jar http://localhost:3007/users/a.b -w '\n%{http_code}\n'
+###
+### 2.4 admin (users@read_any): чужой профиль → 200; нет такого → 404 user_not_found:
+###   curl -s -b admin.jar http://localhost:3007/users/$T2 -w '\n%{http_code}\n'
+###   curl -s -b admin.jar http://localhost:3007/users/$(uuidgen | tr A-Z a-z) -w '\n%{http_code}\n'
+###   curl -s -b admin.jar http://localhost:3007/users/not-a-uuid -w '\n%{http_code}\n'
+###
+########################################################################
+### 3. Фотография (защищённая операция API).
+########################################################################
+###
+### 3.1 Фото нет → 404 photo_not_found (хранилище не вызывается):
+###   curl -s -b test2.jar http://localhost:3007/users/$T2/photo -w '\n%{http_code}\n'
+###
+### 3.2 Положить фото руками (загрузка появится в 1.5). Любая картинка → WebP
+###     без метаданных, файл называется ключом, ключ — в users.photo_key:
+###   cwebp -metadata none any.png -o storage/photos/demo_test2
+###   docker exec mnt-postgres psql -U postgres -d app -c "update users set display_name='Test Two', photo_key='demo_test2' where email='test2@example.com'"
+###
+### 3.3 Профиль теперь с photoUrl; фото → 200 image/webp с заголовками:
+###   curl -s -b test2.jar http://localhost:3007/users/$T2 -w '\n%{http_code}\n'
+###   curl -s -D - -o photo.webp -b test2.jar http://localhost:3007/users/$T2/photo
+###   (Content-Type: image/webp, X-Content-Type-Options: nosniff, Cache-Control: private, max-age=300)
+###
+### 3.4 Чужое фото: test2 → 403, admin → 200:
+###   curl -s -b test2.jar http://localhost:3007/users/$T3/photo -w '\n%{http_code}\n'
+###   curl -s -o /dev/null -b admin.jar http://localhost:3007/users/$T2/photo -w '%{http_code} %{content_type}\n'
+###
+### 3.5 Ключ есть, объекта нет → 503 photo_unavailable (+ users.photo.inconsistent в логе):
+###   docker exec mnt-postgres psql -U postgres -d app -c "update users set photo_key='missing_test3' where email='test3@example.com'"
+###   curl -s -b admin.jar http://localhost:3007/users/$T3/photo -w '\n%{http_code}\n'
+###
+### 3.6 Статус deleting: в профиле photoUrl = null, фото → 404 без хранилища:
+###   docker exec mnt-postgres psql -U postgres -d app -c "update users set status='deleting' where email='test3@example.com'"
+###   curl -s -b admin.jar http://localhost:3007/users/$T3 -w '\n%{http_code}\n'
+###   curl -s -b admin.jar http://localhost:3007/users/$T3/photo -w '\n%{http_code}\n'
+###   Вернуть как было:
+###   docker exec mnt-postgres psql -U postgres -d app -c "update users set status='active', photo_key=null where email='test3@example.com'"
+###
+########################################################################
+### 4. Rate limit на пользователя: свои 120/мин, чужие 60/мин.
+########################################################################
+###
+###   for i in $(seq 1 125); do curl -s -o /dev/null -w '%{http_code}\n' -b test2.jar http://localhost:3007/users/$T2; done | sort | uniq -c
+###   → 120 × 200 и 5 × 429 (Retry-After). Профиль и фото делят один счётчик.
+###
+###   for i in $(seq 1 65); do curl -s -o /dev/null -w '%{http_code}\n' -b admin.jar http://localhost:3007/users/$T2; done | sort | uniq -c
+###   → 60 × 200 и 5 × 429; свой профиль admin при этом по-прежнему 200.
+
+### Swagger: схема safe profile и коды ответов.
+GET {{baseUrl}}/docs-json

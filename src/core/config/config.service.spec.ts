@@ -30,6 +30,7 @@ const baseEnv = {
   JWT_ISSUER: 'course-api',
   JWT_AUDIENCE: 'course-web',
   APP_ORIGIN: 'http://localhost:3007',
+  PUBLIC_API_BASE_URL: 'http://localhost:3007',
 };
 
 describe('configValidationSchema', () => {
@@ -249,5 +250,41 @@ describe('configValidationSchema: RBAC (1.1)', () => {
         RBAC_BOOTSTRAP_ADMIN_USER_ID: 'admin@example.com',
       }).error?.message,
     ).toContain('RBAC_BOOTSTRAP_ADMIN_USER_ID');
+  });
+});
+
+describe('configValidationSchema: профиль (1.4)', () => {
+  const validate = (env: Record<string, string>) =>
+    configValidationSchema.validate(env, { allowUnknown: true });
+  const production = {
+    ...baseEnv,
+    NODE_ENV: 'production',
+    PUBLIC_API_BASE_URL: 'https://api.example.test/',
+  };
+
+  it('PUBLIC_API_BASE_URL: завершающий / срезается, в production только https', () => {
+    expect(
+      validate({
+        ...baseEnv,
+        PUBLIC_API_BASE_URL: 'https://api.example.test/v1/',
+      }).value?.PUBLIC_API_BASE_URL,
+    ).toBe('https://api.example.test/v1');
+    expect(
+      validate({
+        ...production,
+        PUBLIC_API_BASE_URL: 'http://api.example.test',
+      }).error?.message,
+    ).toMatch(/PUBLIC_API_BASE_URL/);
+    expect(
+      validate({ ...baseEnv, PUBLIC_API_BASE_URL: 'https://a.test/?x=1' })
+        .error,
+    ).toBeDefined();
+  });
+
+  it('локальное хранилище фото: по умолчанию в development, запрещено в production', () => {
+    expect(validate(baseEnv).value?.PHOTO_STORAGE_DRIVER).toBe('local');
+    expect(
+      validate({ ...production, PHOTO_STORAGE_DRIVER: 'local' }).error?.message,
+    ).toMatch(/development only/);
   });
 });

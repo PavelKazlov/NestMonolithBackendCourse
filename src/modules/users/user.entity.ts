@@ -1,4 +1,5 @@
 import {
+  Check,
   Column,
   CreateDateColumn,
   Entity,
@@ -34,6 +35,12 @@ export enum UserStatus {
 /** Имя уникального индекса по email. Нужно, чтобы распознать конфликт (см. pg-errors.ts). */
 export const USERS_EMAIL_UNIQUE = 'UQ_users_email';
 
+/** Уникальный индекс по ключу фотографии (спека 1.4: один объект — один профиль). */
+export const USERS_PHOTO_KEY_UNIQUE = 'UQ_users_photo_key';
+
+/** Максимальная длина имени в кодовых точках (спека 1.4, раздел 1.3.3). */
+export const DISPLAY_NAME_MAX_LENGTH = 80;
+
 /**
  * Таблица `users` (спека 1.0, «Модель»).
  *
@@ -50,6 +57,30 @@ export const USERS_EMAIL_UNIQUE = 'UQ_users_email';
 // два параллельных запроса оба увидят «email свободен» и оба вставят строку.
 // Уникальный индекс пропустит только первую вставку, вторая получит ошибку 23505.
 @Index(USERS_EMAIL_UNIQUE, ['email'], { unique: true })
+// 1.4: два профиля не могут ссылаться на один объект хранилища. NULL
+// в уникальном индексе PostgreSQL не считаются равными, поэтому пользователей
+// без фото может быть сколько угодно.
+@Index(USERS_PHOTO_KEY_UNIQUE, ['photoKey'], { unique: true })
+// 1.4: правила имени из спеки (раздел 1.3.3) дублируются в БД — последний
+// рубеж, если кто-то запишет строку в обход API. Приложение (1.5) обрежет
+// пробелы и нормализует NFC ДО записи; база только не пропустит нарушение:
+// - `char_length` в PostgreSQL считает символы (кодовые точки), а не байты,
+//   поэтому «от 1 до 80» здесь ровно то, что в спеке; верхнюю границу
+//   держит ещё и `varchar(80)`;
+// - `!~` — «не совпадает с регулярным выражением»; `\u0001-\u001F` и
+//   `\u007F-\u009F` — управляющие символы C0 и C1 (U+0000 PostgreSQL
+//   в text хранить не умеет вовсе);
+// - `IS NFC NORMALIZED` (PostgreSQL 13+) — строка уже в форме NFC: «é»
+//   одной кодовой точкой, а не «e» + комбинируемый акцент.
+@Check(
+  'CHK_users_display_name',
+  `"display_name" IS NULL OR (char_length("display_name") BETWEEN 1 AND ${DISPLAY_NAME_MAX_LENGTH} AND "display_name" !~ '[\\u0001-\\u001F\\u007F-\\u009F]' AND "display_name" IS NFC NORMALIZED)`,
+)
+// Формат ключа — тот же, что `PHOTO_KEY_PATTERN` в core/storage/photo-storage.ts.
+@Check(
+  'CHK_users_photo_key',
+  `"photo_key" IS NULL OR "photo_key" ~ '^[A-Za-z0-9_-]{1,128}$'`,
+)
 export class User {
   /**
    * UUID генерирует приложение (`randomUUID()`), а не БД.
@@ -91,6 +122,39 @@ export class User {
    */
   @Column({ type: 'enum', enum: UserStatus, enumName: 'user_status' })
   status!: UserStatus;
+
+  /**
+   * Отображаемое имя (1.4). `null` — имя не задано. Хранится уже
+   * нормализованным: просмотр отдаёт его как есть, без повторной коррекции.
+   * Записывать его будет изменение профиля (1.5).
+   */
+  @Column({
+    name: 'display_name',
+    type: 'varchar',
+    length: DISPLAY_NAME_MAX_LENGTH,
+    nullable: true,
+  })
+  displayName!: string | null;
+
+  /**
+   * Непрозрачный ключ объекта фотографии в хранилище (1.4). `null` — фото нет.
+   *
+   * Это ВНУТРЕННЯЯ ссылка: наружу выходит только `photoUrl` вида
+   * `{PUBLIC_API_BASE_URL}/users/{id}/photo`, который вычисляется на лету
+   * и в БД не хранится (иначе смена адреса API потребовала бы массового
+   * UPDATE, а два адреса одного объекта могли бы разойтись — нарушение BCNF).
+   *
+   * `select: false` — как у `passwordHash`: обычные `find*()` ключ не
+   * загружают. Нужен он только операции фотографии, и там его просят явно.
+   */
+  @Column({
+    name: 'photo_key',
+    type: 'varchar',
+    length: 128,
+    nullable: true,
+    select: false,
+  })
+  photoKey!: string | null;
 
   /** timestamptz — время с часовым поясом. Хранится в UTC, сравнения корректны. */
   @CreateDateColumn({ name: 'created_at', type: 'timestamptz' })

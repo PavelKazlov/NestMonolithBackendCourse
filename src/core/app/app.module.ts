@@ -16,6 +16,7 @@ import { ThrottlerModule } from '@/core/throttler/throttler.module';
  */
 import { AuthModule } from '@/modules/auth/auth.module';
 import { AuthorizationModule } from '@/modules/authorization/authorization.module';
+import { ProfileModule } from '@/modules/profile/profile.module';
 import { RbacModule } from '@/modules/rbac/rbac.module';
 import { UsersModule } from '@/modules/users/users.module';
 
@@ -45,6 +46,8 @@ import { UsersModule } from '@/modules/users/users.module';
     RbacModule,
     // 1.3: глобальная цепочка access → user → CSRF → RBAC для всех маршрутов.
     AuthorizationModule,
+    // 1.4: просмотр профиля и фото (`GET /users/{id}`, `/users/{id}/photo`).
+    ProfileModule,
   ],
 })
 export class AppModule {}

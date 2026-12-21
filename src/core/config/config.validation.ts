@@ -78,6 +78,39 @@ export function isExactOrigin(value: string): boolean {
 }
 
 /**
+ * Внешний адрес API для `photoUrl` (спека 1.4, раздел 1.1: «PUBLIC_API_BASE_URL
+ * задаёт HTTPS-адрес»).
+ *
+ * - В production — только `https:`: `photoUrl` ведёт на защищённую операцию,
+ *   и по http браузер не отправил бы Secure-cookie, а посредник увидел бы ответ.
+ *   В development и test допускаем `http:`, иначе локальный
+ *   `http://localhost:3007` не прошёл бы проверку.
+ * - Без query и `#фрагмента`: к адресу дописывается путь, и `?x=1` оказался бы
+ *   в середине URL.
+ * - Путь допустим (`https://example.test/api`), завершающий `/` срезаем, чтобы
+ *   не получить `//users`.
+ */
+export function parsePublicApiBaseUrl(
+  value: string,
+  nodeEnv: string | undefined,
+): string {
+  let url: URL;
+  try {
+    url = new URL(value);
+  } catch {
+    throw new Error('must be an absolute URL');
+  }
+  const allowed = nodeEnv === 'production' ? ['https:'] : ['https:', 'http:'];
+  if (!allowed.includes(url.protocol)) {
+    throw new Error(`must use ${allowed.join(' or ')}`);
+  }
+  if (url.search || url.hash || url.username || url.password) {
+    throw new Error('must not contain query, fragment or credentials');
+  }
+  return `${url.origin}${url.pathname}`.replace(/\/+$/, '');
+}
+
+/**
  * Joi-схема переменных окружения.
  *
  * `@nestjs/config` прогоняет `process.env` через эту схему при старте:
@@ -241,6 +274,49 @@ export const configValidationSchema = Joi.object<Config>({
     .empty('')
     .guid({ separator: '-' })
     .optional(),
+
+  /**
+   * Профиль пользователя (задание 1.4)
+   */
+  // Обязателен и без значения по умолчанию: «угаданный» адрес дал бы
+  // в профиле ссылку на чужой хост.
+  PUBLIC_API_BASE_URL: Joi.string()
+    .custom((value: string, helpers) =>
+      parsePublicApiBaseUrl(
+        value,
+        (helpers.state.ancestors as { NODE_ENV?: string }[])[0]?.NODE_ENV,
+      ),
+    )
+    .required(),
+  // Спека 1.4, раздел 1.1: «локальная файловая система допускается только
+  // для одного экземпляра приложения в среде разработки». S3-адаптер
+  // появится вместе с загрузкой фото (1.5); до тех пор production с локальным
+  // хранилищем не стартует — лучше упасть при деплое, чем раздать файлы
+  // с диска одного из нескольких экземпляров.
+  PHOTO_STORAGE_DRIVER: Joi.string()
+    .valid('local')
+    .optional()
+    .default('local')
+    .when('NODE_ENV', {
+      is: 'production',
+      then: Joi.invalid('local').messages({
+        'any.invalid': 'local photo storage is for development only',
+      }),
+    }),
+  PHOTO_STORAGE_DIR: Joi.string().optional().default('storage/photos'),
+  // Спека 1.4, раздел 1.6: «собственный профиль и фотография — не более
+  // 120 запросов пользователя за минуту, чужие — не более 60».
+  PROFILE_SELF_RATE_LIMIT: Joi.number()
+    .integer()
+    .min(1)
+    .optional()
+    .default(120),
+  PROFILE_FOREIGN_RATE_LIMIT: Joi.number()
+    .integer()
+    .min(1)
+    .optional()
+    .default(60),
+  PROFILE_RATE_TTL: Joi.number().integer().min(1).optional().default(60000),
 
   /**
    * Registration (задание 1.0)

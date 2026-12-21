@@ -21,6 +21,7 @@ const contextFor = (method: keyof Controller) =>
   ({
     getClass: () => Controller,
     getHandler: () => Controller.prototype[method],
+    switchToHttp: () => ({ getRequest: () => ({}) }),
   }) as unknown as ExecutionContext;
 
 describe('@RateLimitOn / isRateLimitEnabled', () => {
