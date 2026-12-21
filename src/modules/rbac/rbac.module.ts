@@ -45,6 +45,8 @@ import { RbacUserActivationHook } from './rbac-user-activation.hook';
  *
  * Экспорт `RbacService`: его вызывает глобальный `AuthorizationGuard` (1.3),
  * а обработчики — для дополнительных действий `*_any` (1.4–1.7).
+ * Экспорт `PolicyWriter` (1.5): блокировка пользователя проверяет инвариант
+ * `rbac@manage` под той же блокировкой, что административные изменения.
  */
 @Module({
   imports: [
@@ -77,7 +79,10 @@ import { RbacUserActivationHook } from './rbac-user-activation.hook';
     UserRolesService,
     RbacAdminAuditInterceptor,
   ],
-  exports: [RbacService],
+  // 1.5: `PolicyWriter` нужен изменению профиля — общая блокировка политики
+  // и инвариант «остался активный носитель rbac@manage» при блокировке
+  // пользователя.
+  exports: [RbacService, PolicyWriter],
 })
 export class RbacModule implements OnModuleInit, OnApplicationBootstrap {
   private readonly logger = new Logger(RbacModule.name);

@@ -75,6 +75,30 @@ export class PolicyWriter {
    * `[строки, число затронутых]`. Обёртка в CTE делает команду SELECT,
    * и результат — обычный массив строк, как у любого запроса.
    */
+  /**
+   * Общая блокировка состояния политики БЕЗ изменения версии (1.5).
+   *
+   * Нужна операциям, которые не меняют политику, но могут нарушить её
+   * инвариант: блокировка пользователя (`active → blocked`) и удаление (1.6).
+   * `FOR UPDATE` на той же строке, что `UPDATE` в `bumpVersion`, ставит такую
+   * транзакцию в общую очередь с административными изменениями RBAC.
+   * Поэтому два администратора, одновременно блокирующие друг друга, не
+   * пройдут оба: второй дождётся COMMIT первого и увидит, что активный
+   * носитель `rbac@manage` остался только он сам.
+   *
+   * Версию не увеличиваем: снимок политики не содержит статусов
+   * пользователей, перезагружать его незачем.
+   *
+   * Порядок блокировок тот же, что у административных транзакций: сначала
+   * строка политики, потом строки пользователей — взаимной блокировки нет.
+   */
+  async lockPolicyState(): Promise<void> {
+    await this.state.query(
+      'SELECT id FROM rbac_policy_state WHERE id = $1 FOR UPDATE',
+      [POLICY_STATE_ID],
+    );
+  }
+
   async bumpVersion(): Promise<number> {
     const rows: { version: string }[] = await this.state.query(
       `WITH bumped AS (
@@ -104,12 +128,20 @@ export class PolicyWriter {
    * - оно «все действия» и у разрешения `rbac` есть действие `manage`
    *   (всё = все СУЩЕСТВУЮЩИЕ действия);
    * - или среди его явно выбранных действий есть `manage`.
+   *
+   * 1.5: носителем считается только пользователь в статусе `active`
+   * (спека 1.5, раздел 1.1: «общий инвариант управления доступом считает
+   * носителем `rbac@manage` только пользователя active»). Заблокированный
+   * администратор с ролью `admin` войти не может — значит, и управлять
+   * политикой тоже. Без этого условия можно было бы заблокировать последнего
+   * активного администратора, «потому что роль ещё у кого-то есть».
    */
   async assertManagerRemains(): Promise<void> {
     const rows: { ok: boolean }[] = await this.state.query(
       `SELECT EXISTS (
          SELECT 1
            FROM user_roles ur
+           JOIN users u ON u.id = ur.user_id AND u.status = 'active'
            JOIN grants g ON g.role_id = ur.role_id
            JOIN permissions p ON p.id = g.permission_id AND p.name = $1
           WHERE (g.all_actions AND EXISTS (

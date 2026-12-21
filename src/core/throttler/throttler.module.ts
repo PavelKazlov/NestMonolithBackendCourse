@@ -100,6 +100,19 @@ import { isRateLimitEnabled, RateLimit } from './rate-limit.decorator';
             !isRateLimitEnabled(context, RateLimit.ProfileForeign) ||
             isOwnProfileRequest(context),
         },
+        // Спека 1.5, раздел 1.6: «PATCH и операции фотографии допускают не
+        // более 30 изменяющих запросов пользователя за час». Тот же приём,
+        // что у лимитов чтения: по пользователю и общий счётчик для всех
+        // трёх операций (свой профиль или чужой — неважно).
+        {
+          name: RateLimit.ProfileUpdate,
+          ttl: Number(config.get('PROFILE_UPDATE_RATE_TTL')),
+          limit: Number(config.get('PROFILE_UPDATE_RATE_LIMIT')),
+          getTracker: actorTracker,
+          generateKey: sharedKey,
+          skipIf: (context) =>
+            !isRateLimitEnabled(context, RateLimit.ProfileUpdate),
+        },
       ],
     }),
   ],

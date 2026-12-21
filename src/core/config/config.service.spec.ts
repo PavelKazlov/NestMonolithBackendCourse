@@ -6,6 +6,7 @@ import {
   CHALLENGE_HMAC_KEY_PLACEHOLDER,
   configValidationSchema,
   isExactOrigin,
+  S3_PLACEHOLDERS,
   SECRET_PLACEHOLDERS,
 } from './config.validation';
 
@@ -27,6 +28,7 @@ const baseEnv = {
   JWT_REFRESH_SECRET: 'r'.repeat(48),
   LOGIN_CHALLENGE_HMAC_KEY: 'l'.repeat(48),
   AUDIT_HMAC_KEY: 'u'.repeat(48),
+  EMAIL_CHANGE_HMAC_KEY: 'e'.repeat(48),
   JWT_ISSUER: 'course-api',
   JWT_AUDIENCE: 'course-web',
   APP_ORIGIN: 'http://localhost:3007',
@@ -286,5 +288,52 @@ describe('configValidationSchema: профиль (1.4)', () => {
     expect(
       validate({ ...production, PHOTO_STORAGE_DRIVER: 'local' }).error?.message,
     ).toMatch(/development only/);
+  });
+});
+
+describe('configValidationSchema: S3-хранилище (1.5)', () => {
+  const validate = (env: Record<string, string>) =>
+    configValidationSchema.validate(env, { allowUnknown: true });
+  const s3 = {
+    ...baseEnv,
+    PHOTO_STORAGE_DRIVER: 's3',
+    S3_BUCKET: 'user-photos',
+    S3_ACCESS_KEY_ID: 'a'.repeat(20),
+    S3_SECRET_ACCESS_KEY: 's'.repeat(40),
+  };
+
+  it('в production по умолчанию s3, и тогда ключи обязательны', () => {
+    const production = {
+      ...baseEnv,
+      NODE_ENV: 'production',
+      PUBLIC_API_BASE_URL: 'https://api.example.test',
+    };
+    expect(validate(production).error?.message).toMatch(/S3_BUCKET/);
+    // Драйвер не задан: значение по умолчанию в production — s3.
+    const s3WithoutDriver = Object.fromEntries(
+      Object.entries(s3).filter(([key]) => key !== 'PHOTO_STORAGE_DRIVER'),
+    );
+    expect(
+      validate({ ...s3WithoutDriver, ...production }).value
+        ?.PHOTO_STORAGE_DRIVER,
+    ).toBe('s3');
+  });
+
+  it('ключи S3: заглушки и короткие значения отвергаются', () => {
+    expect(validate(s3).error).toBeUndefined();
+    for (const key of Object.keys(
+      S3_PLACEHOLDERS,
+    ) as (keyof typeof S3_PLACEHOLDERS)[]) {
+      expect(
+        validate({ ...s3, [key]: S3_PLACEHOLDERS[key] }).error,
+      ).toBeDefined();
+    }
+    expect(
+      validate({ ...s3, S3_SECRET_ACCESS_KEY: 'x'.repeat(31) }).error,
+    ).toBeDefined();
+  });
+
+  it('при local ключи S3 не нужны', () => {
+    expect(validate(baseEnv).error).toBeUndefined();
   });
 });

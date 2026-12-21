@@ -7,7 +7,11 @@ import {
 } from 'typeorm-transactional';
 
 import { AppModule } from '@/core/app/app.module';
-import { configureApp, createFastifyAdapter } from '@/core/app/app.setup';
+import {
+  APP_OPTIONS,
+  configureApp,
+  createFastifyAdapter,
+} from '@/core/app/app.setup';
 
 let transactionalContextReady = false;
 
@@ -36,7 +40,7 @@ export async function createTestApp(
 
   const app = moduleRef.createNestApplication<NestFastifyApplication>(
     createFastifyAdapter(),
-    { bufferLogs: true },
+    APP_OPTIONS,
   );
   await configureApp(app);
   await app.init();

@@ -29,10 +29,27 @@ services:
       timeout: 5s
       retries: 5
 
-  # S3-совместимое хранилище добавим на шаге 1.5 вместе с загрузкой фото
-  # (публичные образы MinIO перестали распространяться через Docker Hub —
-  # выберем альтернативу тогда). В 1.4 фото читаются из локального каталога
-  # PHOTO_STORAGE_DIR через тот же порт PhotoStorage.
+  # S3-совместимое хранилище фотографий (задание 1.5). RustFS — открытая
+  # (Apache-2.0) реализация S3 API: публичные образы MinIO больше не
+  # распространяются через Docker Hub. Приложение говорит с ним через
+  # @aws-sdk/client-s3 — тем же кодом, что с настоящим AWS S3.
+  #   S3 API:  http://localhost:9000  (S3_ENDPOINT в .env)
+  #   консоль: http://localhost:9001  (вход — ключи из .env)
+  # Учётные данные берутся из .env (S3_ACCESS_KEY_ID / S3_SECRET_ACCESS_KEY):
+  # одни и те же значения у хранилища и у приложения. Бакет S3_BUCKET
+  # приложение создаёт само при старте вне production.
+  rustfs:
+    image: rustfs/rustfs:1.1.0
+    container_name: mnt-rustfs
+    environment:
+      RUSTFS_ACCESS_KEY: ${S3_ACCESS_KEY_ID}
+      RUSTFS_SECRET_KEY: ${S3_SECRET_ACCESS_KEY}
+      RUSTFS_CONSOLE_ENABLE: "true"
+    ports:
+      - "9000:9000" # S3 API
+      - "9001:9001" # веб-консоль
+    volumes:
+      - rustfs_data:/data
 
   # Mailpit — «фальшивый» SMTP-сервер. Принимает все письма приложения и
   # никуда их не отправляет, а показывает в веб-интерфейсе http://localhost:8025.
@@ -46,4 +63,6 @@ services:
 
 volumes:
   postgres_data:
+    driver: local
+  rustfs_data:
     driver: local

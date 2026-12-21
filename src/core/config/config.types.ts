@@ -120,8 +120,8 @@ export interface Config {
    * (`{PUBLIC_API_BASE_URL}/users/{id}/photo`). Уже без завершающего `/`.
    */
   PUBLIC_API_BASE_URL: string;
-  /** Реализация хранилища фотографий. Пока одна: `local` (только не production). */
-  PHOTO_STORAGE_DRIVER?: 'local';
+  /** Реализация хранилища фотографий: `local` (только не production) или `s3`. */
+  PHOTO_STORAGE_DRIVER?: 'local' | 's3';
   /** Каталог локального хранилища фотографий. */
   PHOTO_STORAGE_DIR?: string;
   /** Лимит чтений СВОЕГО профиля и фото на пользователя за окно. */
@@ -130,4 +130,28 @@ export interface Config {
   PROFILE_FOREIGN_RATE_LIMIT?: number;
   /** Окно лимитов профиля, мс. */
   PROFILE_RATE_TTL?: number;
+  /** S3-совместимое хранилище (1.5): адрес; пусто — AWS S3 по региону. */
+  S3_ENDPOINT?: string;
+  S3_REGION?: string;
+  /** Бакет фотографий. Обязателен при `PHOTO_STORAGE_DRIVER=s3`. */
+  S3_BUCKET?: string;
+  /** Адресация бакета путём, а не поддоменом (RustFS, MinIO). */
+  S3_FORCE_PATH_STYLE?: boolean;
+  /** Ключи доступа к S3. Обязательны при `PHOTO_STORAGE_DRIVER=s3`. */
+  S3_ACCESS_KEY_ID?: string;
+  S3_SECRET_ACCESS_KEY?: string;
+
+  /**
+   * Изменение профиля (задание 1.5)
+   */
+  /** Лимит изменяющих запросов (PATCH и фото) на пользователя за окно. */
+  PROFILE_UPDATE_RATE_LIMIT?: number;
+  /** Окно лимита изменений, мс (по спеке — час). */
+  PROFILE_UPDATE_RATE_TTL?: number;
+  /** Ключ HMAC для OTP и magic link смены email. Не короче 32 байт. */
+  EMAIL_CHANGE_HMAC_KEY: string;
+  /** Способ подтверждения нового email, выбранный сервером. */
+  EMAIL_CHANGE_METHOD?: 'otp' | 'magic_link';
+  /** Страница фронтенда для magic link смены email. */
+  EMAIL_CHANGE_CONFIRM_URL?: string;
 }

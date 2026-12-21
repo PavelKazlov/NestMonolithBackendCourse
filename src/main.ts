@@ -6,7 +6,11 @@ import {
 } from 'typeorm-transactional';
 
 import { AppModule } from '@/core/app/app.module';
-import { configureApp, createFastifyAdapter } from '@/core/app/app.setup';
+import {
+  APP_OPTIONS,
+  configureApp,
+  createFastifyAdapter,
+} from '@/core/app/app.setup';
 import { ConfigService } from '@/core/config/config.service';
 
 /**
@@ -21,9 +25,8 @@ async function bootstrap() {
   const app = await NestFactory.create<NestFastifyApplication>(
     AppModule,
     createFastifyAdapter(),
-    // Буферизуем логи старта, пока не подключён pino-логгер, чтобы и они
-    // вышли в едином JSON-формате.
-    { bufferLogs: true },
+    // Буферизация логов старта и отключённый парсер Nest (см. APP_OPTIONS).
+    APP_OPTIONS,
   );
 
   await configureApp(app);

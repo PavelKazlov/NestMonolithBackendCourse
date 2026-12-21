@@ -38,7 +38,9 @@ describe('UsersService', () => {
       findOneByOrFail: jest.fn(),
     };
     hook = { onActivated: jest.fn().mockResolvedValue(undefined) };
-    service = new UsersService(repo as unknown as Repository<User>, hook);
+    service = new UsersService(repo as unknown as Repository<User>, hook, {
+      onDeactivated: jest.fn(),
+    });
   });
 
   it('findByEmail ищет по email', async () => {

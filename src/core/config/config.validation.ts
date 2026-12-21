@@ -16,13 +16,34 @@ export const SECRET_PLACEHOLDERS = {
   LOGIN_CHALLENGE_HMAC_KEY:
     'change-me-login-challenge-key-of-at-least-32-chars',
   AUDIT_HMAC_KEY: 'change-me-audit-hmac-key-of-at-least-32-chars',
+  // 1.5: ключ HMAC для OTP и magic link смены email.
+  EMAIL_CHANGE_HMAC_KEY: 'change-me-email-change-key-of-at-least-32-chars',
+} as const;
+
+/**
+ * Заглушки ключей доступа к S3 (1.5). Отдельно от `SECRET_PLACEHOLDERS`:
+ * те ключи обязательны всегда, а эти — только при `PHOTO_STORAGE_DRIVER=s3`.
+ */
+export const S3_PLACEHOLDERS = {
+  S3_ACCESS_KEY_ID: 'change-me-s3-access-key',
+  S3_SECRET_ACCESS_KEY: 'change-me-s3-secret-key-of-at-least-32-chars',
 } as const;
 
 /** Все заглушки сразу: ни один ключ не может быть равен чужой заглушке. */
 const ALL_PLACEHOLDERS = [
   CHALLENGE_HMAC_KEY_PLACEHOLDER,
   ...Object.values(SECRET_PLACEHOLDERS),
+  ...Object.values(S3_PLACEHOLDERS),
 ];
+
+/** Ключ S3 нужен только при драйвере `s3`; при `local` он не проверяется. */
+function whenS3(schema: Joi.StringSchema): Joi.AlternativesSchema {
+  return Joi.when('PHOTO_STORAGE_DRIVER', {
+    is: 's3',
+    then: schema.required(),
+    otherwise: Joi.any().strip(),
+  });
+}
 
 /**
  * Секретный ключ (спека 1.2, раздел 1.1):
@@ -210,6 +231,17 @@ export const configValidationSchema = Joi.object<Config>({
     'JWT_REFRESH_SECRET',
     'LOGIN_CHALLENGE_HMAC_KEY',
   ),
+  // 1.5, раздел 1.1: «EMAIL_CHANGE_HMAC_KEY содержит отдельное случайное
+  // значение длиной не менее 32 байт ... Ключ JWT, регистрационный ключ, ключ
+  // login challenge и ключ смены email не объединяются». Без ключа приложение
+  // не стартует, а значит, и readiness не проходит.
+  EMAIL_CHANGE_HMAC_KEY: secretKey(
+    'CHALLENGE_HMAC_KEY',
+    'JWT_ACCESS_SECRET',
+    'JWT_REFRESH_SECRET',
+    'LOGIN_CHALLENGE_HMAC_KEY',
+    'AUDIT_HMAC_KEY',
+  ),
   // «JWT_ISSUER и JWT_AUDIENCE обязательны и одинаково используются при выпуске
   // и проверке» (спека 1.2, раздел 1.1).
   JWT_ISSUER: Joi.string().required(),
@@ -288,22 +320,45 @@ export const configValidationSchema = Joi.object<Config>({
       ),
     )
     .required(),
-  // Спека 1.4, раздел 1.1: «локальная файловая система допускается только
-  // для одного экземпляра приложения в среде разработки». S3-адаптер
-  // появится вместе с загрузкой фото (1.5); до тех пор production с локальным
-  // хранилищем не стартует — лучше упасть при деплое, чем раздать файлы
-  // с диска одного из нескольких экземпляров.
-  PHOTO_STORAGE_DRIVER: Joi.string()
-    .valid('local')
-    .optional()
-    .default('local')
-    .when('NODE_ENV', {
-      is: 'production',
-      then: Joi.invalid('local').messages({
-        'any.invalid': 'local photo storage is for development only',
-      }),
+  // Спека 1.5, раздел 1.1: «production по умолчанию использует
+  // S3-совместимое хранилище, локальная реализация допустима только для
+  // одного экземпляра приложения в разработке». Поэтому:
+  // - в production значение по умолчанию `s3`, а `local` не проходит;
+  // - в development и test по умолчанию `local` (запуск без контейнера S3).
+  PHOTO_STORAGE_DRIVER: Joi.when('NODE_ENV', {
+    is: 'production',
+    then: Joi.string().valid('s3').default('s3').messages({
+      'any.only': 'local photo storage is for development only',
     }),
+    otherwise: Joi.string().valid('local', 's3').default('local'),
+  }),
   PHOTO_STORAGE_DIR: Joi.string().optional().default('storage/photos'),
+  // S3-совместимое хранилище (1.5). Локально — RustFS из docker-compose.
+  // Эндпоинт пустой → AWS S3 по региону. Для RustFS/MinIO нужен явный адрес.
+  S3_ENDPOINT: Joi.string()
+    .uri({ scheme: ['http', 'https'] })
+    .empty('')
+    .optional(),
+  S3_REGION: Joi.string().optional().default('us-east-1'),
+  // Имя бакета по правилам S3: 3–63 символа, строчные буквы, цифры, `.`, `-`.
+  S3_BUCKET: whenS3(Joi.string().pattern(/^[a-z0-9][a-z0-9.-]{1,61}[a-z0-9]$/)),
+  // Адресация `http://host/bucket/key` вместо `http://bucket.host/key`:
+  // RustFS и MinIO на localhost не умеют поддомены бакетов.
+  S3_FORCE_PATH_STYLE: Joi.boolean().optional().default(true),
+  // Ключи доступа — секреты: обязательны при `s3`, без значения по
+  // умолчанию, заглушки из `.env.example` отвергаются. Длины: идентификатор
+  // ключа AWS — 20 символов, секрет — 40; меньше 16 и 32 не бывает у
+  // настоящих ключей и почти наверняка означает опечатку.
+  S3_ACCESS_KEY_ID: whenS3(
+    Joi.string()
+      .min(16)
+      .invalid(...ALL_PLACEHOLDERS),
+  ),
+  S3_SECRET_ACCESS_KEY: whenS3(
+    Joi.string()
+      .min(32, 'utf8')
+      .invalid(...ALL_PLACEHOLDERS, Joi.ref('S3_ACCESS_KEY_ID')),
+  ),
   // Спека 1.4, раздел 1.6: «собственный профиль и фотография — не более
   // 120 запросов пользователя за минуту, чужие — не более 60».
   PROFILE_SELF_RATE_LIMIT: Joi.number()
@@ -317,6 +372,32 @@ export const configValidationSchema = Joi.object<Config>({
     .optional()
     .default(60),
   PROFILE_RATE_TTL: Joi.number().integer().min(1).optional().default(60000),
+
+  /**
+   * Изменение профиля (задание 1.5)
+   */
+  // Спека 1.5, раздел 1.6: «PATCH и операции фотографии допускают не более
+  // 30 изменяющих запросов пользователя за час». В env — только ради тестов.
+  PROFILE_UPDATE_RATE_LIMIT: Joi.number()
+    .integer()
+    .min(1)
+    .optional()
+    .default(30),
+  PROFILE_UPDATE_RATE_TTL: Joi.number()
+    .integer()
+    .min(1)
+    .optional()
+    .default(3_600_000),
+  // «EMAIL_CHANGE_METHOD имеет одно серверное значение otp или magic_link».
+  EMAIL_CHANGE_METHOD: Joi.string()
+    .valid('otp', 'magic_link')
+    .optional()
+    .default('otp'),
+  // Страница фронтенда для magic link: токен дописывается во фрагмент `#token=`.
+  EMAIL_CHANGE_CONFIRM_URL: Joi.string()
+    .uri({ scheme: ['http', 'https'] })
+    .optional()
+    .default('http://localhost:5174/profile/email/confirm'),
 
   /**
    * Registration (задание 1.0)

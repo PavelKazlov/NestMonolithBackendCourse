@@ -5,17 +5,8 @@ import type { Readable } from 'node:stream';
 import { AuditLogger } from '@/core/audit/audit-logger';
 import { ConfigService } from '@/core/config/config.service';
 import { PhotoStorage } from '@/core/storage/photo-storage';
-import {
-  RbacDecision,
-  RbacService,
-} from '@/modules/rbac/authorization/rbac.service';
-import { USERS_PERMISSION } from '@/modules/rbac/rbac.constants';
-import {
-  authorizationUnavailableError,
-  permissionDeniedError,
-  RbacUnavailableError,
-} from '@/modules/rbac/rbac.errors';
 import { UsersService } from '@/modules/users/users.service';
+import { ProfileAccess, ProfileScope } from './profile-access';
 import {
   photoNotFoundError,
   photoUnavailableError,
@@ -23,9 +14,6 @@ import {
 } from './profile.errors';
 import { hasVisiblePhoto, SafeProfile, toSafeProfile } from './safe-profile';
 import { CANONICAL_UUID } from './user-id.pipe';
-
-/** Чей профиль запрошен: свой или чужой. Пишется в журнал. */
-export type ProfileScope = 'self' | 'foreign';
 
 /** Какая операция читает профиль. Пишется в журнал. */
 type ProfileOperation = 'profile' | 'photo';
@@ -62,7 +50,7 @@ export class ProfileService {
 
   constructor(
     private readonly users: UsersService,
-    private readonly rbac: RbacService,
+    private readonly access: ProfileAccess,
     private readonly storage: PhotoStorage,
     private readonly audit: AuditLogger,
     config: ConfigService,
@@ -149,6 +137,7 @@ export class ProfileService {
   /**
    * Шаги 4–5 контракта: сравнить id и, если чужой, проверить
    * `users@read_any` по АКТУАЛЬНОМУ снимку RBAC (не по роли и не по JWT).
+   * Сама проверка с журналом — в `ProfileAccess` (общая с изменением, 1.5).
    *
    * Сравнение — строгое `===` без преобразований: `userId` из пути против
    * `actorUserId`, который guard взял из проверенного `sub`, а не из запроса.
@@ -158,39 +147,16 @@ export class ProfileService {
     targetUserId: string,
     operation: ProfileOperation,
   ): Promise<ProfileScope> {
-    if (targetUserId === actorUserId) return 'self';
-
-    const requirement = { permission: USERS_PERMISSION, action: 'read_any' };
-    let decision: RbacDecision;
-    try {
-      decision = await this.rbac.check(actorUserId, requirement);
-    } catch (error: unknown) {
-      if (!(error instanceof RbacUnavailableError)) throw error;
-      // Политику прочитать не удалось → 503, а не 403: «нет права» было бы
-      // неправдой, а старый снимок использовать нельзя.
-      this.audit.warn('authz.unavailable', {
-        category: error.category,
-        operation: `users.${operation}`,
+    const scope = this.access.scopeOf(actorUserId, targetUserId);
+    if (scope === 'foreign') {
+      await this.access.requireAny(
         actorUserId,
-      });
-      throw authorizationUnavailableError();
+        'read_any',
+        `users.${operation}`,
+        'foreign',
+      );
     }
-
-    if (!decision.allowed) {
-      // Отказ ДО поиска: в записи нет `targetUserId` — существование цели
-      // не проверялось и не должно угадываться даже по журналу (спека 1.5).
-      this.audit.warn('authz.denied', {
-        category: 'permission_denied',
-        operation: `users.${operation}`,
-        actorUserId,
-        permission: requirement.permission,
-        action: requirement.action,
-        policyVersion: decision.version,
-        scope: 'foreign',
-      });
-      throw permissionDeniedError();
-    }
-    return 'foreign';
+    return scope;
   }
 
   /**

@@ -1,10 +1,12 @@
-import { Module } from '@nestjs/common';
+import { Module, OnModuleInit } from '@nestjs/common';
 import { TypeOrmModule } from '@nestjs/typeorm';
 
 import { MailModule } from '@/core/mail/mail.module';
+import { UserDeactivationHooks } from '@/modules/users/user-deactivation.hook';
 import { UsersModule } from '@/modules/users/users.module';
 import { LoginChallenge } from './login/login-challenge.entity';
 import { LoginChallengeSecrets } from './login/login-challenge-secrets';
+import { LoginDeactivationHook } from './login/login-deactivation.hook';
 import { LoginAuditInterceptor } from './login/login-audit.interceptor';
 import { LoginFailureLimiter } from './login/login-failure-limiter';
 import { LoginController } from './login/login.controller';
@@ -53,10 +55,21 @@ import { TokenService } from './tokens/token.service';
     LoginChallengeSecrets,
     LoginFailureLimiter,
     LoginAuditInterceptor,
+    LoginDeactivationHook,
     TokenService,
     AuthCookies,
     SessionService,
   ],
   exports: [SessionService],
 })
-export class AuthModule {}
+export class AuthModule implements OnModuleInit {
+  constructor(
+    private readonly deactivationHooks: UserDeactivationHooks,
+    private readonly loginDeactivation: LoginDeactivationHook,
+  ) {}
+
+  /** 1.5: блокировка пользователя гасит его открытую попытку входа. */
+  onModuleInit(): void {
+    this.deactivationHooks.register(this.loginDeactivation);
+  }
+}
