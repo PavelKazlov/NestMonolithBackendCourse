@@ -1,7 +1,9 @@
 import compression from '@fastify/compress';
 import fastifyCookie from '@fastify/cookie';
 import helmet from '@fastify/helmet';
+import multipart from '@fastify/multipart';
 import { ValidationPipe } from '@nestjs/common';
+import type { NestApplicationOptions } from '@nestjs/common';
 import {
   FastifyAdapter,
   NestFastifyApplication,
@@ -12,6 +14,7 @@ import { Logger } from 'nestjs-pino';
 import { ConfigService } from '@/core/config/config.service';
 import { AllExceptionsFilter } from '@/core/errors/all-exceptions.filter';
 import { REQUEST_ID_HEADER, resolveRequestId } from '@/core/logger/request-id';
+import { registerStrictJsonParser } from './strict-json.parser';
 
 /**
  * HTTP-адаптер Fastify с нашей генерацией requestId.
@@ -32,6 +35,22 @@ export function createFastifyAdapter(): FastifyAdapter {
     maxParamLength: 1024,
   });
 }
+
+/**
+ * Опции создания приложения — общие для `main.ts` и e2e-тестов.
+ *
+ * - `bufferLogs` — логи старта копятся, пока не подключён pino, и выходят
+ *   в едином JSON-формате;
+ * - `bodyParser: false` (1.5) — Nest не регистрирует свой парсер JSON.
+ *   Вместо него `configureApp` ставит строгий (повторяющийся ключ → 400).
+ *   Два парсера одного типа Fastify не допускает. Заодно API перестаёт
+ *   принимать `application/x-www-form-urlencoded`: контракт курса — JSON
+ *   и multipart, форма-urlencoded получит 415.
+ */
+export const APP_OPTIONS: NestApplicationOptions = {
+  bufferLogs: true,
+  bodyParser: false,
+};
 
 /**
  * Вся «обвязка» приложения в одном месте. Вызывается из `main.ts` и из
@@ -89,6 +108,18 @@ export async function configureApp(app: NestFastifyApplication): Promise<void> {
 
   await app.register(fastifyCookie, {
     secret: config.get('COOKIE_SECRET'),
+  });
+
+  // 1.5: строгий JSON — повторяющийся ключ даёт 400, а не «побеждает
+  // последний» (см. strict-json.parser.ts).
+  registerStrictJsonParser(app.getHttpAdapter().getInstance());
+
+  // 1.5: multipart/form-data для загрузки фото. Плагин НЕ читает тело сам:
+  // обработчик вызывает `request.parts()` уже после guard'ов, со своими
+  // лимитами. Здесь — общие защитные лимиты на случай, если кто-то вызовет
+  // разбор без своих: одна часть, без полей, файл не больше 5 МиБ.
+  await app.register(multipart, {
+    limits: { fileSize: 5 * 1024 * 1024, files: 1, fields: 0, parts: 1 },
   });
 
   // Глобальная валидация входных DTO (class-validator):

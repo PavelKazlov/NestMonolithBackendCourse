@@ -11,6 +11,8 @@ export enum RateLimit {
   ProfileSelf = 'profile_self',
   /** 1.4: чужие профили и фото — 60 запросов пользователя за минуту. */
   ProfileForeign = 'profile_foreign',
+  /** 1.5: PATCH и операции с фото — 30 запросов ПОЛЬЗОВАТЕЛЯ за час. */
+  ProfileUpdate = 'profile_update',
 }
 
 const RATE_LIMITS_KEY = 'app:rate-limits';

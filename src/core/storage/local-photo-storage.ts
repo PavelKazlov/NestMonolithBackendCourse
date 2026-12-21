@@ -1,6 +1,15 @@
 import { Injectable, Logger } from '@nestjs/common';
 import { constants } from 'node:fs';
-import { access, mkdir, open, unlink } from 'node:fs/promises';
+import { randomBytes } from 'node:crypto';
+import {
+  access,
+  mkdir,
+  open,
+  rename,
+  rm,
+  unlink,
+  writeFile,
+} from 'node:fs/promises';
 import { resolve } from 'node:path';
 
 import { ConfigService } from '@/core/config/config.service';
@@ -9,6 +18,7 @@ import {
   PhotoDeleteResult,
   PhotoReadResult,
   PhotoStorage,
+  PhotoWriteResult,
 } from './photo-storage';
 
 /**
@@ -34,7 +44,7 @@ export class LocalPhotoStorage extends PhotoStorage {
   }
 
   /** Создать каталог при старте, если его нет (удобно для `start:dev`). */
-  async ensureRoot(): Promise<void> {
+  async init(): Promise<void> {
     await mkdir(this.root, { recursive: true });
   }
 
@@ -70,6 +80,30 @@ export class LocalPhotoStorage extends PhotoStorage {
     } catch (error: unknown) {
       await handle.close().catch(() => undefined);
       this.logger.error({ err: error }, 'Photo storage stat failed');
+      return { kind: 'unavailable' };
+    }
+  }
+
+  /**
+   * Запись через временный файл и `rename` (1.5).
+   *
+   * `rename` в пределах одного каталога атомарен: читатель видит либо
+   * старое состояние (файла нет), либо полностью записанный файл, но не
+   * половину. Если процесс упадёт посреди записи, останется только
+   * временный файл с точкой в имени — по такому имени объект не прочитать
+   * (ключ без точек), и он не притворится фотографией.
+   */
+  async write(key: string, body: Buffer): Promise<PhotoWriteResult> {
+    const path = this.pathFor(key);
+    if (!path) return { kind: 'unavailable' };
+    const temp = `${path}.${randomBytes(6).toString('hex')}.tmp`;
+    try {
+      await writeFile(temp, body, { flag: 'wx' });
+      await rename(temp, path);
+      return { kind: 'stored' };
+    } catch (error: unknown) {
+      await rm(temp, { force: true }).catch(() => undefined);
+      this.logger.error({ err: error }, 'Photo storage write failed');
       return { kind: 'unavailable' };
     }
   }

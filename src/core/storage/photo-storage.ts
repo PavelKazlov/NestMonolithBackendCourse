@@ -31,8 +31,22 @@ export type PhotoReadResult =
   | { kind: 'not_found' }
   | { kind: 'unavailable' };
 
-/** Результат удаления: `found` — объект был и удалён. */
+/**
+ * Результат удаления: `found` — объект был и удалён, `not_found` — его уже
+ * не было. Для очистки оба исхода — успех (спека 1.5: «`not_found` считается
+ * успехом»), поэтому повтор удаления безопасен.
+ */
 export type PhotoDeleteResult = { kind: 'found' | 'not_found' | 'unavailable' };
+
+/**
+ * Результат записи (1.5). Ошибку не бросаем по той же причине, что у чтения:
+ * вызывающему важно отличить «хранилище не приняло объект» (503, профиль не
+ * меняется) от ошибки в собственном коде (500).
+ */
+export type PhotoWriteResult = { kind: 'stored' } | { kind: 'unavailable' };
+
+/** Тип содержимого нормализованной фотографии: всегда один WebP (спека 1.5). */
+export const PHOTO_CONTENT_TYPE = 'image/webp';
 
 /**
  * Порт хранилища фотографий (спека 1.4, раздел 1.3.4).
@@ -46,13 +60,23 @@ export type PhotoDeleteResult = { kind: 'found' | 'not_found' | 'unavailable' };
  * - URL объекта, имени бакета, локального пути, подписанной ссылки:
  *   клиент получает фото только через защищённую операцию API, которая
  *   повторяет проверки профиля;
- * - записи: загрузку, нормализацию в WebP и смену ключа определяет
- *   изменение профиля (1.5), тогда порт и расширим.
+ * - листинга объектов: неподтверждённые загрузки находит не обход бакета,
+ *   а запись-страховка `orphan_upload` в БД (см. `PhotoUploadService`).
  *
- * Реализации: `LocalPhotoStorage` (файлы на диске, только разработка);
- * S3-совместимая появится в 1.5. HTTP-контракт от выбора не меняется.
+ * Реализации: `LocalPhotoStorage` (файлы на диске, только разработка) и
+ * `S3PhotoStorage` (1.5, любое S3-совместимое хранилище). Выбирает
+ * `StorageModule` по `PHOTO_STORAGE_DRIVER`; HTTP-контракт от выбора не меняется.
  */
 export abstract class PhotoStorage {
   abstract read(key: string): Promise<PhotoReadResult>;
   abstract delete(key: string): Promise<PhotoDeleteResult>;
+  /**
+   * Записать нормализованный объект под НОВЫМ ключом (1.5). Ключ генерирует
+   * сервер, поэтому перезаписи существующего объекта не бывает.
+   */
+  abstract write(key: string, body: Buffer): Promise<PhotoWriteResult>;
+  /** Подготовка при старте: каталог или бакет. Не бросает наружу. */
+  abstract init(): Promise<void>;
+  /** Readiness: хранилище доступно. Бросает, если нет. */
+  abstract check(): Promise<void>;
 }

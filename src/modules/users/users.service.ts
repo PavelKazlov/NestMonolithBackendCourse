@@ -7,6 +7,7 @@ import { Transactional } from 'typeorm-transactional';
 import { isUniqueViolation } from '@/core/database/pg-errors';
 import { AppException } from '@/core/errors/app.exception';
 import { UserActivationHook } from './user-activation.hook';
+import { UserDeactivationHook } from './user-deactivation.hook';
 import { User, USERS_EMAIL_UNIQUE, UserStatus } from './user.entity';
 
 /** Колонки строки `users`, которые читает просмотр профиля (1.4). */
@@ -23,6 +24,29 @@ export type UserProfileRow = Pick<
 
 /** Колонки, которые читает операция фотографии (1.4). */
 export type UserPhotoRef = Pick<User, 'id' | 'status' | 'photoKey'>;
+
+/**
+ * Изменения строки профиля (1.5). Каждое поле необязательно: в UPDATE
+ * попадают только присланные. Статусы — только `active` и `blocked`:
+ * `pending` завершает регистрация, `deleting`/`deleted` — удаление (1.6).
+ */
+export interface ProfileChanges {
+  displayName?: string | null;
+  email?: string;
+  status?: UserStatus.Active | UserStatus.Blocked;
+  photoKey?: string | null;
+}
+
+/** Семь колонок профиля для `select` (общие для чтения и блокировки). */
+const PROFILE_COLUMNS = {
+  id: true,
+  email: true,
+  displayName: true,
+  photoKey: true,
+  status: true,
+  createdAt: true,
+  updatedAt: true,
+} as const;
 
 /** Ошибка «email уже зарегистрирован» (спека 1.0, раздел 1.4: 409). */
 export function emailTakenError(): AppException {
@@ -45,6 +69,7 @@ export class UsersService {
   constructor(
     @InjectRepository(User) private readonly users: Repository<User>,
     private readonly activationHook: UserActivationHook,
+    private readonly deactivationHook: UserDeactivationHook,
   ) {}
 
   /** Поиск по уже нормализованному email. */
@@ -100,18 +125,78 @@ export class UsersService {
    * Вызывать ТОЛЬКО после проверок доступа: поиск цели — последний шаг.
    */
   findProfile(id: string): Promise<UserProfileRow | null> {
+    return this.users.findOne({ select: PROFILE_COLUMNS, where: { id } });
+  }
+
+  /**
+   * Та же строка профиля, но с блокировкой `SELECT ... FOR UPDATE` (1.5).
+   * Вызывается ТОЛЬКО внутри транзакции изменения профиля.
+   *
+   * Блокировка нужна, чтобы проверка «статус active или blocked» и UPDATE
+   * видели одно и то же состояние. Без неё параллельное удаление (1.6) могло
+   * бы перевести пользователя в `deleting` между проверкой и записью, и мы
+   * изменили бы профиль, который уже удаляется. Параллельные изменения
+   * одной строки выстраиваются в очередь; последнее зафиксированное
+   * значение и становится актуальным (спека 1.5, «PATCH»).
+   */
+  lockProfile(id: string): Promise<UserProfileRow | null> {
     return this.users.findOne({
-      select: {
-        id: true,
-        email: true,
-        displayName: true,
-        photoKey: true,
-        status: true,
-        createdAt: true,
-        updatedAt: true,
-      },
+      select: PROFILE_COLUMNS,
       where: { id },
+      lock: { mode: 'pessimistic_write' },
     });
+  }
+
+  /**
+   * Один UPDATE только переданных колонок (спека 1.5, шаг 10 PATCH).
+   * `updated_at` ставит TypeORM (`@UpdateDateColumn` → `CURRENT_TIMESTAMP`),
+   * то есть время назначает база, а не клиент.
+   *
+   * Вызывать внутри транзакции и после `lockProfile`: `previousStatus` берётся
+   * из заблокированной строки. Если статус уходит из `active`, вызываются
+   * обработчики деактивации (погашение challenge) — в той же транзакции.
+   *
+   * Конфликт уникального индекса `UQ_users_email` → 409 `email_taken`.
+   * Предварительной проверки «свободен ли адрес» здесь нет и не нужно:
+   * только индекс решает гонку двух параллельных UPDATE.
+   *
+   * Возвращает строку после изменения (для ответа safe profile).
+   */
+  async applyProfileChanges(
+    id: string,
+    changes: ProfileChanges,
+    previousStatus: UserStatus,
+  ): Promise<UserProfileRow> {
+    try {
+      await this.users.update({ id }, changes);
+    } catch (error: unknown) {
+      if (isUniqueViolation(error, USERS_EMAIL_UNIQUE)) {
+        throw emailTakenError();
+      }
+      throw error;
+    }
+    if (
+      previousStatus === UserStatus.Active &&
+      changes.status !== undefined &&
+      changes.status !== UserStatus.Active
+    ) {
+      await this.deactivationHook.onDeactivated(id);
+    }
+    return this.users.findOneOrFail({ select: PROFILE_COLUMNS, where: { id } });
+  }
+
+  /**
+   * Ссылается ли какой-нибудь профиль на объект (1.5): обработчик очистки
+   * не удаляет «сироту», которую профиль всё-таки успел принять.
+   * Поиск по уникальному индексу `UQ_users_photo_key`.
+   */
+  async isPhotoKeyInUse(photoKey: string): Promise<boolean> {
+    return this.users.exists({ where: { photoKey } });
+  }
+
+  /** Занят ли нормализованный email (предварительная проверка, 1.5). */
+  async isEmailTaken(email: string): Promise<boolean> {
+    return this.users.exists({ where: { email } });
   }
 
   /**

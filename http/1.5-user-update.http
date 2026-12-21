@@ -1,0 +1,134 @@
+### Запросы для демонстрации задания 1.5 «Изменение данных пользователя».
+### Открываются расширением REST Client (VS Code) или HTTP Client (JetBrains).
+###
+### Подготовка:
+###   1. В .env — блок 1.5 из .env.example (PHOTO_STORAGE_DRIVER=s3, S3_*,
+###      EMAIL_CHANGE_HMAC_KEY, PROFILE_UPDATE_RATE_*, EMAIL_CHANGE_*).
+###   2. open -a Docker; docker compose up -d; npm run start:dev
+###      (поднимется и RustFS: S3 API :9000, консоль http://localhost:9001;
+###       письма — Mailpit http://localhost:8025)
+###   3. Пользователи из 1.1: admin@example.com (роль admin: users@update + users@update_any,
+###      единственный rbac@manage), test2@example.com и test3@example.com
+###      (роль user: только users@update), пароль Password123.
+###   4. Узнать id пользователей:
+###      docker exec mnt-postgres psql -U postgres -d app -c "select id, email, status from users order by email"
+###
+### ВАЖНО: REST Client не отправляет Secure-cookie по http://localhost, поэтому
+### запросы С СЕССИЕЙ ниже даны curl-командами с cookie-jar (или Swagger:
+### /docs, теги «users: profile update» и «users: email change», Try it out).
+### Без сессии — работают и здесь.
+
+@baseUrl = http://localhost:3007
+@test2Id = e2088dfe-0e7f-4c3c-bf14-7318963ae2d6
+
+########################################################################
+### 1. Без сессии → 401 invalid_session.
+########################################################################
+
+PATCH {{baseUrl}}/users/{{test2Id}}
+Content-Type: application/json
+
+{ "displayName": "X" }
+
+### Строгий JSON разбирается раньше guard'а: дубль ключа → 400 invalid_json даже без сессии.
+PATCH {{baseUrl}}/users/{{test2Id}}
+Content-Type: application/json
+
+{ "displayName": "A", "displayName": "B" }
+
+########################################################################
+### 2. С сессией — curl с cookie-jar (скопируйте в терминал).
+########################################################################
+###
+### Вход:
+###   for u in admin test2 test3; do curl -s -c $u.jar -X POST http://localhost:3007/auth/login -H 'Content-Type: application/json' -d "{\"email\":\"$u@example.com\",\"password\":\"Password123\"}" -o /dev/null -w "$u %{http_code}\n"; done
+###
+### Переменные (id из шага 4 подготовки):
+###   B=http://localhost:3007; J='Content-Type: application/json'
+###   T2=e2088dfe-0e7f-4c3c-bf14-7318963ae2d6; T3=2232aceb-9182-4524-be65-75d0d5cd7a5c; AD=b988dc56-063d-4112-b018-e7ef3490b23b
+###
+########################################################################
+### 3. PATCH /users/{id}
+########################################################################
+###
+### 3.1 Своё имя (users@update) → 200; пробелы по краям срезаются:
+###   curl -s -b test2.jar -X PATCH $B/users/$T2 -H "$J" -d '{"displayName":"  Test Two  "}' -w '\n%{http_code}\n'
+###
+### 3.2 Лишнее поле / дубль ключа / пустое тело → 400:
+###   curl -s -b test2.jar -X PATCH $B/users/$T2 -H "$J" -d '{"displayName":"A","role":"admin"}' -w '\n%{http_code}\n'
+###   curl -s -b test2.jar -X PATCH $B/users/$T2 -H "$J" -d '{"displayName":"A","displayName":"B"}' -w '\n%{http_code}\n'
+###   curl -s -b test2.jar -X PATCH $B/users/$T2 -H "$J" -d '{}' -w '\n%{http_code}\n'
+###
+### 3.3 Без users@update_any → 403 ДО поиска: свой email, чужой и вымышленный id:
+###   curl -s -b test2.jar -X PATCH $B/users/$T2 -H "$J" -d '{"email":"x@example.com"}' -w '\n%{http_code}\n'
+###   curl -s -b test2.jar -X PATCH $B/users/$T3 -H "$J" -d '{"displayName":"X"}' -w '\n%{http_code}\n'
+###   curl -s -b test2.jar -X PATCH $B/users/$(uuidgen | tr A-Z a-z) -H "$J" -d '{"displayName":"X"}' -w '\n%{http_code}\n'
+###
+### 3.4 admin (users@update_any): чужое имя → 200; занятый email → 409; нет такого → 404:
+###   curl -s -b admin.jar -X PATCH $B/users/$T3 -H "$J" -d '{"displayName":"Test Three"}' -w '\n%{http_code}\n'
+###   curl -s -b admin.jar -X PATCH $B/users/$T3 -H "$J" -d '{"email":"test2@example.com"}' -w '\n%{http_code}\n'
+###   curl -s -b admin.jar -X PATCH $B/users/$(uuidgen | tr A-Z a-z) -H "$J" -d '{"displayName":"X"}' -w '\n%{http_code}\n'
+###
+### 3.5 Последний активный rbac@manage не блокируется → 409 last_rbac_manager:
+###   curl -s -b admin.jar -X PATCH $B/users/$AD -H "$J" -d '{"status":"blocked"}' -w '\n%{http_code}\n'
+###
+### 3.6 Блокировка выкидывает сразу: test3 заблокирован → его сессия 401; разблокировать:
+###   curl -s -b admin.jar -X PATCH $B/users/$T3 -H "$J" -d '{"status":"blocked"}' -w '\n%{http_code}\n'
+###   curl -s -b test3.jar $B/users/$T3 -w '\n%{http_code}\n'
+###   curl -s -b admin.jar -X PATCH $B/users/$T3 -H "$J" -d '{"status":"active"}' -w '\n%{http_code}\n'
+###   curl -s -c test3.jar -X POST $B/auth/login -H "$J" -d '{"email":"test3@example.com","password":"Password123"}' -w '%{http_code}\n'
+###
+########################################################################
+### 4. Смена своего email письмом (только Self)
+########################################################################
+###
+### 4.1 Начать → 202 с challengeId; сразу resend → 429 resend_too_soon:
+###   curl -s -b test3.jar -X POST $B/users/$T3/email-change -H "$J" -d '{"newEmail":"test3.new@example.com"}' -w '\n%{http_code}\n'
+###   CH=<challengeId из ответа>
+###   curl -s -b test3.jar -X POST $B/users/$T3/email-change/resend -H "$J" -d "{\"challengeId\":\"$CH\"}" -w '\n%{http_code}\n'
+###
+### 4.2 Чужой id → 403; занятый адрес → 409 email_taken:
+###   curl -s -b test2.jar -X POST $B/users/$T3/email-change -H "$J" -d '{"newEmail":"z@example.com"}' -w '\n%{http_code}\n'
+###   curl -s -b test3.jar -X POST $B/users/$T3/email-change -H "$J" -d '{"newEmail":"test2@example.com"}' -w '\n%{http_code}\n'
+###
+### 4.3 Код из письма на НОВЫЙ адрес (Mailpit http://localhost:8025). Неверный → 400, верный → 200:
+###   curl -s -b test3.jar -X POST $B/users/$T3/email-change/confirm -H "$J" -d "{\"challengeId\":\"$CH\",\"code\":\"000000\"}" -w '\n%{http_code}\n'
+###   curl -s -b test3.jar -X POST $B/users/$T3/email-change/confirm -H "$J" -d "{\"challengeId\":\"$CH\",\"code\":\"<код>\"}" -w '\n%{http_code}\n'
+###   Пятый неверный код гасит challenge; следующий confirm → 429 attempts_exhausted.
+###
+### 4.4 Администратор меняет email напрямую → открытый challenge гасится (admin_override),
+###     поздний confirm → 409 email_change_overridden. Вернуть адрес:
+###   curl -s -b admin.jar -X PATCH $B/users/$T3 -H "$J" -d '{"email":"test3@example.com"}' -w '\n%{http_code}\n'
+###   docker exec mnt-postgres psql -U postgres -d app -c "select new_email, attempts, consumed_reason from email_change_challenges order by created_at"
+###
+########################################################################
+### 5. Фотография (S3 / RustFS)
+########################################################################
+###
+### 5.1 Загрузить JPEG/PNG/WebP до 5 МиБ → 200; в бакете — WebP ≤ 1024 без EXIF:
+###   curl -s -b test2.jar -X PUT $B/users/$T2/photo -F "file=@photo.jpg;type=image/jpeg" -w '\n%{http_code}\n'
+###   curl -s -b test2.jar $B/users/$T2/photo -o got.webp -w '%{http_code} %{content_type}\n'
+###
+### 5.2 Подмена типа → 415; не multipart → 400; чужое фото без update_any → 403:
+###   printf 'GIF89a fake' > fake.png
+###   curl -s -b test2.jar -X PUT $B/users/$T2/photo -F "file=@fake.png;type=image/png" -w '\n%{http_code}\n'
+###   curl -s -b test2.jar -X PUT $B/users/$T2/photo -H "$J" -d '{}' -w '\n%{http_code}\n'
+###   curl -s -b test2.jar -X PUT $B/users/$T3/photo -F "file=@photo.jpg;type=image/jpeg" -w '\n%{http_code}\n'
+###
+### 5.3 Повторная загрузка заменяет фото; старый объект удаляет очередь (раз в минуту):
+###   docker exec mnt-postgres psql -U postgres -d app -c "select reason, status, attempts from storage_cleanup_jobs order by created_at"
+###   (консоль RustFS http://localhost:9001 → бакет user-photos → photos/)
+###
+### 5.4 Очистить → 204; фото → 404; повторная очистка → тоже 204:
+###   curl -s -b test2.jar -X DELETE $B/users/$T2/photo -w '%{http_code}\n'
+###   curl -s -b test2.jar $B/users/$T2/photo -w '\n%{http_code}\n'
+###
+########################################################################
+### 6. Rate limit: 30 изменений в час на пользователя (PATCH и фото — общий счётчик)
+########################################################################
+###
+###   for i in $(seq 1 32); do curl -s -o /dev/null -w '%{http_code}\n' -b test3.jar -X PATCH $B/users/$T3 -H "$J" -d '{"displayName":"Test Three"}'; done | sort | uniq -c
+###   → 30 × 200 и 2 × 429 (Retry-After: 3600). Счётчик в памяти: сбрасывается перезапуском.
+
+### Swagger: схемы запросов и коды ответов.
+GET {{baseUrl}}/docs-json
