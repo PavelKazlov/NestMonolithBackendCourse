@@ -9,6 +9,21 @@ import { AppException } from '@/core/errors/app.exception';
 import { UserActivationHook } from './user-activation.hook';
 import { User, USERS_EMAIL_UNIQUE, UserStatus } from './user.entity';
 
+/** Колонки строки `users`, которые читает просмотр профиля (1.4). */
+export type UserProfileRow = Pick<
+  User,
+  | 'id'
+  | 'email'
+  | 'displayName'
+  | 'photoKey'
+  | 'status'
+  | 'createdAt'
+  | 'updatedAt'
+>;
+
+/** Колонки, которые читает операция фотографии (1.4). */
+export type UserPhotoRef = Pick<User, 'id' | 'status' | 'photoKey'>;
+
 /** Ошибка «email уже зарегистрирован» (спека 1.0, раздел 1.4: 409). */
 export function emailTakenError(): AppException {
   return new AppException(
@@ -69,6 +84,43 @@ export class UsersService {
   findAuthState(id: string): Promise<Pick<User, 'id' | 'status'> | null> {
     return this.users.findOne({
       select: { id: true, status: true },
+      where: { id },
+    });
+  }
+
+  /**
+   * Строка для профиля (1.4, шаг 6 контракта): ровно семь колонок —
+   * `id`, `email`, `display_name`, `photo_key`, `status`, `created_at`,
+   * `updated_at`. Хеша пароля здесь нет даже внутри процесса.
+   *
+   * `photo_key` помечен `select: false`, но явный `select` в find-опциях его
+   * включает. Он нужен проектору, чтобы решить, есть ли фото; наружу ключ
+   * не выходит (`toSafeProfile` строит из него только `photoUrl`).
+   *
+   * Вызывать ТОЛЬКО после проверок доступа: поиск цели — последний шаг.
+   */
+  findProfile(id: string): Promise<UserProfileRow | null> {
+    return this.users.findOne({
+      select: {
+        id: true,
+        email: true,
+        displayName: true,
+        photoKey: true,
+        status: true,
+        createdAt: true,
+        updatedAt: true,
+      },
+      where: { id },
+    });
+  }
+
+  /**
+   * Ссылка на фото (1.4, раздел 1.3.2, шаг 2): только `id`, `status`
+   * и `photo_key`. Email и имя операции изображения не нужны.
+   */
+  findPhotoRef(id: string): Promise<UserPhotoRef | null> {
+    return this.users.findOne({
+      select: { id: true, status: true, photoKey: true },
       where: { id },
     });
   }

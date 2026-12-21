@@ -148,6 +148,7 @@ describe('App infrastructure (e2e)', () => {
       // auth-tokens регистрирует TokenService (1.2): подпись и проверка JWT работают.
       // rbac регистрирует RbacModule (1.1): снимок политики загружен и актуален.
       // route-access (1.3): у каждого маршрута есть декларация доступа.
+      // photo-storage (1.4): каталог хранилища фотографий доступен.
       expect(res.json()).toEqual({
         status: 'ok',
         checks: {
@@ -155,6 +156,7 @@ describe('App infrastructure (e2e)', () => {
           'auth-tokens': 'up',
           rbac: 'up',
           'route-access': 'up',
+          'photo-storage': 'up',
         },
       });
     });

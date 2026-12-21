@@ -35,10 +35,17 @@ export class AppThrottlerGuard extends ThrottlerGuard {
     // Аудит: отказ по частоте — тоже «неуспешная попытка» (спека 1.0, 1.5).
     // Пишем маршрут и время ожидания. IP не пишем: это персональные данные,
     // а связать запись с клиентом можно по requestId из access-лога.
+    // 1.4: на защищённых маршрутах лимит считается по пользователю, и для
+    // разбора инцидента нужен его id (спека 1.4, раздел 1.5). На публичных
+    // маршрутах `auth` нет — поле просто не попадёт в запись.
+    const request = context
+      .switchToHttp()
+      .getRequest<{ auth?: { userId?: string } }>();
     this.logger.warn(
       {
         event: 'rate_limit.exceeded',
         handler: `${context.getClass().name}.${context.getHandler().name}`,
+        actorUserId: request.auth?.userId,
         retryAfterSeconds,
       },
       'Rate limit exceeded',

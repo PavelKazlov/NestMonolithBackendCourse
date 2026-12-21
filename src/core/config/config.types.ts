@@ -111,4 +111,23 @@ export interface Config {
   REFRESH_RATE_TTL?: number;
   /** UUID пользователя, который при начальной загрузке RBAC получит роль `admin`. */
   RBAC_BOOTSTRAP_ADMIN_USER_ID?: string;
+
+  /**
+   * Профиль пользователя (задание 1.4)
+   */
+  /**
+   * Внешний адрес API, из которого строится `photoUrl`
+   * (`{PUBLIC_API_BASE_URL}/users/{id}/photo`). Уже без завершающего `/`.
+   */
+  PUBLIC_API_BASE_URL: string;
+  /** Реализация хранилища фотографий. Пока одна: `local` (только не production). */
+  PHOTO_STORAGE_DRIVER?: 'local';
+  /** Каталог локального хранилища фотографий. */
+  PHOTO_STORAGE_DIR?: string;
+  /** Лимит чтений СВОЕГО профиля и фото на пользователя за окно. */
+  PROFILE_SELF_RATE_LIMIT?: number;
+  /** Лимит чтений ЧУЖИХ профилей и фото на пользователя за окно. */
+  PROFILE_FOREIGN_RATE_LIMIT?: number;
+  /** Окно лимитов профиля, мс. */
+  PROFILE_RATE_TTL?: number;
 }

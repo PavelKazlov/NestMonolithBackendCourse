@@ -3,6 +3,11 @@ import { ThrottlerModule as NestThrottlerModule } from '@nestjs/throttler';
 
 import { ConfigModule } from '@/core/config/config.module';
 import { ConfigService } from '@/core/config/config.service';
+import {
+  actorTracker,
+  isOwnProfileRequest,
+  sharedKey,
+} from './profile-rate-limit';
 import { isRateLimitEnabled, RateLimit } from './rate-limit.decorator';
 
 /**
@@ -65,6 +70,35 @@ import { isRateLimitEnabled, RateLimit } from './rate-limit.decorator';
           ttl: Number(config.get('REFRESH_RATE_TTL')),
           limit: Number(config.get('REFRESH_RATE_LIMIT')),
           skipIf: (context) => !isRateLimitEnabled(context, RateLimit.Refresh),
+        },
+        // Спека 1.4, раздел 1.6: «собственный профиль и фотография допускают
+        // не более 120 запросов пользователя за минуту, чужие — не более 60».
+        // Отличия от лимитов выше:
+        // - считаем по ПОЛЬЗОВАТЕЛЮ (`getTracker`), а не по IP: за одним NAT
+        //   сидит целый офис, а один пользователь может менять IP;
+        // - профиль и фото делят один счётчик (`generateKey` без имени
+        //   маршрута): в спеке это один бюджет «профиль и фотография»;
+        // - какой из двух лимитов считать, решает `skipIf`: id из пути равен
+        //   id из сессии → `profile_self`, иначе → `profile_foreign`.
+        {
+          name: RateLimit.ProfileSelf,
+          ttl: Number(config.get('PROFILE_RATE_TTL')),
+          limit: Number(config.get('PROFILE_SELF_RATE_LIMIT')),
+          getTracker: actorTracker,
+          generateKey: sharedKey,
+          skipIf: (context) =>
+            !isRateLimitEnabled(context, RateLimit.ProfileSelf) ||
+            !isOwnProfileRequest(context),
+        },
+        {
+          name: RateLimit.ProfileForeign,
+          ttl: Number(config.get('PROFILE_RATE_TTL')),
+          limit: Number(config.get('PROFILE_FOREIGN_RATE_LIMIT')),
+          getTracker: actorTracker,
+          generateKey: sharedKey,
+          skipIf: (context) =>
+            !isRateLimitEnabled(context, RateLimit.ProfileForeign) ||
+            isOwnProfileRequest(context),
         },
       ],
     }),
