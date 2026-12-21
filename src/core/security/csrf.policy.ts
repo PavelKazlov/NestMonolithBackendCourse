@@ -1,9 +1,4 @@
-import {
-  CanActivate,
-  ExecutionContext,
-  HttpStatus,
-  Injectable,
-} from '@nestjs/common';
+import { HttpStatus, Injectable } from '@nestjs/common';
 import type { FastifyRequest } from 'fastify';
 
 import { AuditLogger } from '@/core/audit/audit-logger';
@@ -48,16 +43,21 @@ const SAFE_METHODS = new Set(['GET', 'HEAD', 'OPTIONS']);
  * запрос, и cookie жертвы у такого клиента тоже нет. Заголовок `Origin: null`
  * (sandbox-iframe, редиректы, file://) — это браузер, и его отклоняем.
  *
- * Почему guard, а не middleware: guard видит контекст Nest и может бросить
- * `AppException`, которую глобальный фильтр превратит в единый формат ошибки.
- * Guard глобальный (APP_GUARD в SecurityModule), поэтому новые маршруты
- * защищены автоматически, а не только если разработчик не забыл декоратор.
+ * С 1.3 это не отдельный глобальный guard, а шаг единой цепочки
+ * `AuthorizationGuard` (спека 1.3, раздел 1.3.1, шаг 5):
+ * - для публичной операции (login, register, refresh, logout) CSRF —
+ *   единственная проверка перед обработчиком;
+ * - для защищённой — ПОСЛЕ access и пользователя, но ДО RBAC. Запрос без
+ *   сессии с чужого origin получает 401, а не 403: сначала «кто ты», потом
+ *   всё остальное. Отказ CSRF у установленного пользователя — 403.
+ * Раньше CSRF стоял первым для всех маршрутов, и порядок 401 → 403 на
+ * защищённых операциях нарушался.
  *
  * Код `csrf_rejected` (403) намеренно отличается от 403 RBAC (1.3): клиенту
  * и журналу важно, что запрос отклонён из-за происхождения, а не из-за прав.
  */
 @Injectable()
-export class CsrfGuard implements CanActivate {
+export class CsrfPolicy {
   private readonly appOrigin: string;
   private readonly trustedOrigins: ReadonlySet<string>;
 
@@ -69,18 +69,22 @@ export class CsrfGuard implements CanActivate {
     this.trustedOrigins = new Set(config.get('TRUSTED_ORIGINS'));
   }
 
-  canActivate(context: ExecutionContext): boolean {
-    const request = context.switchToHttp().getRequest<FastifyRequest>();
-    if (SAFE_METHODS.has(request.method)) return true;
+  /**
+   * Пропускает запрос молча или бросает 403 `csrf_rejected`.
+   * `actorUserId` — если личность уже установлена (защищённая операция),
+   * он попадает в аудит.
+   */
+  assert(request: FastifyRequest, actorUserId?: string): void {
+    if (SAFE_METHODS.has(request.method)) return;
 
     const origin = request.headers.origin;
     // Не браузер (см. комментарий к классу).
-    if (origin === undefined) return true;
+    if (origin === undefined) return;
     // Same-origin: страница и API на одном origin, SameSite=Strict достаточно.
-    if (origin === this.appOrigin) return true;
+    if (origin === this.appOrigin) return;
 
     const trusted = this.trustedOrigins.has(origin);
-    if (trusted && request.headers[CSRF_HEADER] === '1') return true;
+    if (trusted && request.headers[CSRF_HEADER] === '1') return;
 
     // Аудит (спека 1.2, раздел 1.5: «отклонение origin или CSRF-проверки»).
     // Сам origin в журнал не пишем: это значение из запроса, его может
@@ -90,6 +94,7 @@ export class CsrfGuard implements CanActivate {
       reason: trusted ? 'missing_csrf_header' : 'untrusted_origin',
       method: request.method,
       route: request.routeOptions?.url,
+      actorUserId,
     });
     throw new AppException(
       HttpStatus.FORBIDDEN,

@@ -20,7 +20,7 @@ export type TokenFailureCategory =
 
 /**
  * Внутренняя ошибка проверки токена. Наружу не выходит: её ловят
- * SessionService/AccessGuard, пишут категорию в аудит и бросают
+ * SessionService/AuthorizationGuard, пишут категорию в аудит и бросают
  * общий 401 `invalid_session`.
  */
 export class TokenVerificationError extends Error {

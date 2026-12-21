@@ -15,6 +15,7 @@ import { ThrottlerModule } from '@/core/throttler/throttler.module';
  *
  */
 import { AuthModule } from '@/modules/auth/auth.module';
+import { AuthorizationModule } from '@/modules/authorization/authorization.module';
 import { RbacModule } from '@/modules/rbac/rbac.module';
 import { UsersModule } from '@/modules/users/users.module';
 
@@ -42,6 +43,8 @@ import { UsersModule } from '@/modules/users/users.module';
     UsersModule,
     AuthModule,
     RbacModule,
+    // 1.3: глобальная цепочка access → user → CSRF → RBAC для всех маршрутов.
+    AuthorizationModule,
   ],
 })
 export class AppModule {}

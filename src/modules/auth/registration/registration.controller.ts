@@ -36,6 +36,7 @@ import {
 import { ResendRegistrationDto } from './dto/resend-registration.dto';
 import { RegistrationAuditInterceptor } from './registration-audit.interceptor';
 import { RegistrationService } from './registration.service';
+import { Public } from '@/modules/authorization/route-access';
 
 /**
  * HTTP-слой регистрации. Контроллер «тонкий»: принять DTO, вызвать сервис,
@@ -45,6 +46,9 @@ import { RegistrationService } from './registration.service';
  * Декларация доступа маршрутов (`@Public()`) появится в задании 1.3.
  */
 @ApiTags('auth: registration')
+// 1.3: публичная операция — access-cookie не разбирается, RBAC не
+// вызывается; CSRF и rate limit остаются. Каждый маршрут проверяет своё сам.
+@Public()
 @Controller('auth/register')
 // Rate limit. Guard проверяет лимиты ДО pipes и обработчика: отклонённый
 // запрос не тратит ни CPU на Argon2, ни SMTP на письмо.

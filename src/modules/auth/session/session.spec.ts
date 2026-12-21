@@ -8,7 +8,6 @@ import { TokenVerificationError } from '@/modules/auth/tokens/token-verification
 import { TokenService } from '@/modules/auth/tokens/token.service';
 import { UserStatus } from '@/modules/users/user.entity';
 import { UsersService } from '@/modules/users/users.service';
-import { AccessGuard } from './access.guard';
 import { CurrentUserId } from './current-user.decorator';
 import { SessionService } from './session.service';
 
@@ -115,26 +114,6 @@ describe('SessionService', () => {
   });
 });
 
-describe('AccessGuard', () => {
-  it('берёт access из cookie и кладёт userId в request.auth', async () => {
-    const sessions = { authenticate: jest.fn().mockResolvedValue(USER_ID) };
-    const request: Record<string, unknown> = {
-      cookies: { access_token: 'A', refresh_token: 'R' },
-    };
-    const context = {
-      switchToHttp: () => ({ getRequest: () => request }),
-    } as unknown as ExecutionContext;
-
-    await expect(
-      new AccessGuard(sessions as unknown as SessionService).canActivate(
-        context,
-      ),
-    ).resolves.toBe(true);
-    expect(sessions.authenticate).toHaveBeenCalledWith('A', TokenKind.Access);
-    expect(request.auth).toEqual({ userId: USER_ID });
-  });
-});
-
 describe('@CurrentUserId', () => {
   /** Достаём фабрику param-декоратора так же, как это делает Nest. */
   function factory(): (data: unknown, ctx: ExecutionContext) => string {
@@ -163,9 +142,9 @@ describe('@CurrentUserId', () => {
     ).toBe(USER_ID);
   });
 
-  it('без AccessGuard — ошибка программиста', () => {
+  it('на маршруте без @Authorize — ошибка программиста', () => {
     expect(() => factory()(undefined, contextWith({}))).toThrow(
-      /without AccessGuard/,
+      /without @Authorize/,
     );
   });
 });

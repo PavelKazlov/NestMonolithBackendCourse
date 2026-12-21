@@ -1,6 +1,8 @@
 import { Controller, Get, Module } from '@nestjs/common';
 import { NestFastifyApplication } from '@nestjs/platform-fastify';
 
+import { Public } from '@/modules/authorization/route-access';
+import { RouteAccessInspector } from '@/modules/authorization/route-access.inspector';
 import { createTestApp } from './utils/create-test-app';
 
 /**
@@ -8,6 +10,7 @@ import { createTestApp } from './utils/create-test-app';
  * неожиданная ошибка превращается в безопасный JSON без stack trace.
  */
 @Controller('__test')
+@Public()
 class BoomController {
   @Get('boom')
   boom(): never {
@@ -144,10 +147,24 @@ describe('App infrastructure (e2e)', () => {
       expect(res.statusCode).toBe(200);
       // auth-tokens регистрирует TokenService (1.2): подпись и проверка JWT работают.
       // rbac регистрирует RbacModule (1.1): снимок политики загружен и актуален.
+      // route-access (1.3): у каждого маршрута есть декларация доступа.
       expect(res.json()).toEqual({
         status: 'ok',
-        checks: { database: 'up', 'auth-tokens': 'up', rbac: 'up' },
+        checks: {
+          database: 'up',
+          'auth-tokens': 'up',
+          rbac: 'up',
+          'route-access': 'up',
+        },
       });
+    });
+  });
+
+  describe('декларации доступа (1.3)', () => {
+    it('в настоящем AppModule ни одного маршрута без корректной декларации', () => {
+      // Забытый @Public/@Authorize на новом маршруте уронит этот тест в CI,
+      // а не снимет readiness в проде.
+      expect(app.get(RouteAccessInspector).violations).toEqual([]);
     });
   });
 });

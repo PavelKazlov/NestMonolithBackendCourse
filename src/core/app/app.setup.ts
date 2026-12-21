@@ -66,7 +66,7 @@ export async function configureApp(app: NestFastifyApplication): Promise<void> {
   // CORS: какие чужие origin (фронтенды) браузер пустит к нашему API.
   // Список берётся из конфигурации `TRUSTED_ORIGINS` (спека 1.2: «CORS
   // перечисляет точный origin, разрешает credentials и заголовок
-  // X-CSRF-Protection»). Тот же список использует CsrfGuard.
+  // X-CSRF-Protection»). Тот же список использует CsrfPolicy.
   // Wildcard `*` с credentials запрещён и браузером, и спекой 1.2.
   app.enableCors({
     origin: config.get('TRUSTED_ORIGINS'),

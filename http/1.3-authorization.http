@@ -1,0 +1,109 @@
+### Запросы для демонстрации задания 1.3 «Авторизация».
+### Открываются расширением REST Client (VS Code) или HTTP Client (JetBrains).
+###
+### Подготовка:
+###   1. open -a Docker; docker compose up -d; npm run start:dev
+###   2. Пользователи и роли из 1.1: admin@example.com (роль admin) и
+###      test2@example.com (роль user), пароль Password123.
+###
+### ВАЖНО: REST Client (tough-cookie) не отправляет Secure-cookie по
+### http://localhost, поэтому запросы С СЕССИЕЙ в нём дают 401. Для них
+### ниже приведены curl-команды с cookie-jar (или Swagger: /docs, Try it out).
+### Запросы БЕЗ сессии (публичные и 401) работают и здесь.
+
+@baseUrl = http://localhost:3007
+
+########################################################################
+### 1. Публичные операции: сессия не нужна, битая cookie не мешает.
+########################################################################
+
+GET {{baseUrl}}/health/live
+Cookie: access_token=garbage
+
+### Неверный пароль → 401 invalid_credentials (а не invalid_session):
+### access-cookie на публичном маршруте даже не разбирается.
+POST {{baseUrl}}/auth/login
+Content-Type: application/json
+Cookie: access_token=garbage
+
+{ "email": "admin@example.com", "password": "wrong-pass" }
+
+### Readiness: среди проверок есть route-access (декларации маршрутов).
+GET {{baseUrl}}/health/ready
+
+########################################################################
+### 2. Нет сессии → 401 invalid_session (раньше RBAC и CSRF).
+########################################################################
+
+GET {{baseUrl}}/admin/rbac/roles
+
+###
+GET {{baseUrl}}/admin/rbac/roles
+Cookie: access_token=garbage
+
+### Чужой origin и нет права — всё равно 401, а не 403:
+### сначала «кто ты», потом всё остальное.
+POST {{baseUrl}}/admin/rbac/roles
+Origin: https://evil.example
+Content-Type: application/json
+
+{ "name": "demo" }
+
+########################################################################
+### 3. С сессией — curl с cookie-jar (скопируйте в терминал).
+########################################################################
+###
+### Вход (две банки cookies: admin и обычный пользователь):
+###   curl -s -c admin.jar -X POST http://localhost:3007/auth/login -H 'Content-Type: application/json' -d '{"email":"admin@example.com","password":"Password123"}' -w '%{http_code}\n'
+###   curl -s -c user.jar -X POST http://localhost:3007/auth/login -H 'Content-Type: application/json' -d '{"email":"test2@example.com","password":"Password123"}' -w '%{http_code}\n'
+###
+### 3.1 Пользователь без rbac@manage → 403 permission_denied:
+###   curl -s -b user.jar http://localhost:3007/admin/rbac/roles -w '\n%{http_code}\n'
+###
+### 3.2 Личность есть, origin чужой → 403 csrf_rejected (CSRF раньше RBAC):
+###   curl -s -b user.jar -X POST http://localhost:3007/admin/rbac/roles -H 'Origin: https://evil.example' -H 'Content-Type: application/json' -d '{"name":"demo"}' -w '\n%{http_code}\n'
+###
+### 3.3 Администратор → 200:
+###   curl -s -b admin.jar http://localhost:3007/admin/rbac/roles -w '\n%{http_code}\n'
+###
+### 3.4 Без права 403 и для несуществующего id (не 404 — id не перебрать):
+###   curl -s -b user.jar http://localhost:3007/admin/rbac/users/00000000-0000-4000-8000-000000000000/roles -w '\n%{http_code}\n'
+###
+### 3.5 Снятая роль действует со следующего запроса, без нового входа.
+###     Снимите роли у test2 (id из 3.3 / таблицы users) от имени admin:
+###   curl -s -b admin.jar -X PUT http://localhost:3007/admin/rbac/users/<id test2>/roles -H 'Content-Type: application/json' -d '{"roleIds":[]}' -w '\n%{http_code}\n'
+###     Тот же user.jar теперь получает 403 на любой защищённой операции,
+###     верните роль user тем же PUT с её id.
+###
+### 3.6 Блокировка гасит уже выданный access сразу (401):
+###   docker exec mnt-postgres psql -U postgres -d app -c "update users set status='blocked' where email='test2@example.com'"
+###   curl -s -b user.jar http://localhost:3007/admin/rbac/roles -w '\n%{http_code}\n'
+###   docker exec mnt-postgres psql -U postgres -d app -c "update users set status='active' where email='test2@example.com'"
+###
+### 3.7 Политика недоступна → 503 authorization_unavailable, старые права не используются.
+###     Временно убираем строку версии политики (с резервной копией):
+###   docker exec mnt-postgres psql -U postgres -d app -c "create table rbac_policy_state_bak as select * from rbac_policy_state; delete from rbac_policy_state"
+###   curl -s -b admin.jar http://localhost:3007/admin/rbac/roles -w '\n%{http_code}\n'   # 503
+###   curl -s http://localhost:3007/health/ready -w '\n%{http_code}\n'                     # rbac: down
+###     Возвращаем (версия +1, чтобы процесс перезагрузил снимок):
+###   docker exec mnt-postgres psql -U postgres -d app -c "insert into rbac_policy_state select id, version + 1, now() from rbac_policy_state_bak; drop table rbac_policy_state_bak"
+
+########################################################################
+### 4. Маршрут без декларации → 503 и readiness down.
+########################################################################
+###
+### Демонстрация на коде: временно уберите @Public() с SessionController
+### (src/modules/auth/session/session.controller.ts) и дождитесь перезапуска watch.
+###   - в логе при старте: authz.route.invalid, operation SessionController.refresh
+###     и SessionController.logout, problem "missing";
+###   - запрос ниже → 503 authorization_unavailable, обработчик не выполняется
+###     (cookies не очищаются);
+###   - /health/ready → 503, checks.route-access: "down".
+### Верните @Public(). То же проверяет e2e test/authorization.e2e-spec.ts
+### («маршрут без декларации»), а test/app.e2e-spec.ts гарантирует, что в
+### настоящем AppModule нарушений ноль.
+
+POST {{baseUrl}}/auth/logout
+
+###
+GET {{baseUrl}}/health/ready

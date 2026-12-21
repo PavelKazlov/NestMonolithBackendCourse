@@ -38,6 +38,7 @@ import {
 import { ResendLoginDto } from './dto/resend-login.dto';
 import { LoginAuditInterceptor } from './login-audit.interceptor';
 import { LoginService } from './login.service';
+import { Public } from '@/modules/authorization/route-access';
 
 /**
  * HTTP-слой входа (спека 1.2, разделы 1.3.1–1.3.2). Тонкий контроллер:
@@ -47,6 +48,9 @@ import { LoginService } from './login.service';
  * Тело успешного входа пустое (204 No Content).
  */
 @ApiTags('auth: login')
+// 1.3: публичная операция — access-cookie не разбирается, RBAC не
+// вызывается; CSRF и rate limit остаются. Каждый маршрут проверяет своё сам.
+@Public()
 @Controller('auth/login')
 // Rate limit в guard: срабатывает до pipes и обработчика, отклонённый
 // запрос не тратит CPU на Argon2.

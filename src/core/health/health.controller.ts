@@ -4,8 +4,14 @@ import { HealthCheck } from '@nestjs/terminus';
 
 import { HealthService } from './health.service';
 import { ConfigService } from '@/core/config/config.service';
+import { Public } from '@/modules/authorization/route-access';
 
 @ApiTags('health')
+// 1.3: публичные операции. Liveness и общий health не требуют сессии.
+// Readiness тоже публичный: пробы оркестратора ходят без cookies, а
+// закрыть его от внешнего мира — задача сети (спека: «доступна только
+// внутренней инфраструктуре»).
+@Public()
 @Controller('health')
 export class HealthController {
   constructor(
