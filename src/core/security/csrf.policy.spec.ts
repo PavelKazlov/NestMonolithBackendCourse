@@ -1,9 +1,9 @@
-import { ExecutionContext } from '@nestjs/common';
+import type { FastifyRequest } from 'fastify';
 
 import { AuditLogger } from '@/core/audit/audit-logger';
 import { ConfigService } from '@/core/config/config.service';
 import { AppException } from '@/core/errors/app.exception';
-import { CsrfGuard } from './csrf.guard';
+import { CsrfPolicy } from './csrf.policy';
 
 const config = {
   get: (key: string) =>
@@ -12,26 +12,23 @@ const config = {
       : ['https://app.example.com'],
 } as unknown as ConfigService;
 
-function contextFor(method: string, headers: Record<string, string> = {}) {
+function requestFor(method: string, headers: Record<string, string> = {}) {
   return {
-    switchToHttp: () => ({
-      getRequest: () => ({
-        method,
-        headers,
-        routeOptions: { url: '/auth/login' },
-      }),
-    }),
-  } as unknown as ExecutionContext;
+    method,
+    headers,
+    routeOptions: { url: '/auth/login' },
+  } as unknown as FastifyRequest;
 }
 
-describe('CsrfGuard', () => {
+describe('CsrfPolicy', () => {
   const audit = { warn: jest.fn() };
-  const guard = new CsrfGuard(config, audit as unknown as AuditLogger);
+  const policy = new CsrfPolicy(config, audit as unknown as AuditLogger);
 
   /** Пропущен ли запрос (true) или отклонён с 403 csrf_rejected (false). */
   const allowed = (method: string, headers: Record<string, string> = {}) => {
     try {
-      return guard.canActivate(contextFor(method, headers));
+      policy.assert(requestFor(method, headers));
+      return true;
     } catch (error) {
       expect(error).toBeInstanceOf(AppException);
       expect((error as AppException).getStatus()).toBe(403);
@@ -76,6 +73,7 @@ describe('CsrfGuard', () => {
       reason: 'missing_csrf_header',
       method: 'POST',
       route: '/auth/login',
+      actorUserId: undefined,
     });
   });
 

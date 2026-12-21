@@ -1,11 +1,12 @@
-import { Controller, Get, Post, UseGuards } from '@nestjs/common';
+import { Controller, Get, Post } from '@nestjs/common';
 import { NestFastifyApplication } from '@nestjs/platform-fastify';
 import jwt from 'jsonwebtoken';
 import { DataSource } from 'typeorm';
 
 import { AuthModule } from '@/modules/auth/auth.module';
-import { AccessGuard } from '@/modules/auth/session/access.guard';
 import { CurrentUserId } from '@/modules/auth/session/current-user.decorator';
+import { Authorize } from '@/modules/authorization/route-access';
+import { RbacService } from '@/modules/rbac/authorization/rbac.service';
 import { UserStatus } from '@/modules/users/user.entity';
 import { cookieMap, createUser, PASSWORD } from './utils/auth-helpers';
 import { createTestApp } from './utils/create-test-app';
@@ -14,9 +15,13 @@ import { createTestApp } from './utils/create-test-app';
  * Защищённый маршрут ТОЛЬКО для тестов: в 1.2 своих защищённых операций
  * ещё нет (профиль появится в 1.4). Контроллер подключается через
  * `createTestApp(..., { controllers })` и в приложение не попадает.
+ *
+ * С 1.3 у защищённого маршрута обязательно есть пара `permission@action`.
+ * Здесь проверяется аутентификация, поэтому RBAC в этом файле подменён
+ * на «всегда разрешено» (см. beforeAll); сам RBAC проверяют rbac/authorization.
  */
 @Controller('test-protected')
-@UseGuards(AccessGuard)
+@Authorize('users', 'read')
 class ProtectedController {
   @Get()
   me(@CurrentUserId() userId: string) {
@@ -38,10 +43,16 @@ describe('Session 1.2: refresh, logout, access, CSRF (e2e)', () => {
   let userId: string;
 
   beforeAll(async () => {
-    app = await createTestApp(undefined, {
-      imports: [AuthModule],
-      controllers: [ProtectedController],
-    });
+    app = await createTestApp(
+      (builder) =>
+        builder.overrideProvider(RbacService).useValue({
+          check: () => Promise.resolve({ allowed: true, version: 0 }),
+        }),
+      {
+        imports: [AuthModule],
+        controllers: [ProtectedController],
+      },
+    );
     db = app.get(DataSource);
   });
 

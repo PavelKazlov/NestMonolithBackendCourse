@@ -29,6 +29,7 @@ import {
   REFRESH_COOKIE,
 } from '@/modules/auth/tokens/token.constants';
 import { SessionService } from './session.service';
+import { Public } from '@/modules/authorization/route-access';
 
 /**
  * Обновление пары токенов и выход (спека 1.2, разделы 1.3.4 и 1.3.5).
@@ -38,6 +39,9 @@ import { SessionService } from './session.service';
  * можно подсунуть в `<img src>` на чужой странице, и браузер выполнит её сам.
  */
 @ApiTags('auth: session')
+// 1.3: публичная операция — access-cookie не разбирается, RBAC не
+// вызывается; CSRF и rate limit остаются. Каждый маршрут проверяет своё сам.
+@Public()
 @Controller('auth')
 @UseGuards(AppThrottlerGuard)
 export class SessionController {

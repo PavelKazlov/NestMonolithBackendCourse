@@ -15,7 +15,7 @@ import {
 
 import { AppException } from '@/core/errors/app.exception';
 import { ErrorResponse } from '@/modules/auth/registration/dto/registration-responses.dto';
-import { Authorize } from '@/modules/rbac/authorization/authorize.decorator';
+import { Authorize } from '@/modules/authorization/route-access';
 import {
   RBAC_MANAGE_ACTION,
   RBAC_PERMISSION,

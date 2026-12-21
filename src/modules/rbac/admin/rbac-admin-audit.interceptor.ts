@@ -20,8 +20,8 @@ import '@/modules/auth/tokens/auth-request';
  * или 503»).
  *
  * Кто что ловит:
- * - 401 и 403 бросают guard'ы (AccessGuard, RbacGuard) — до interceptor'а
- *   дело не доходит, 403 пишет сам RbacGuard;
+ * - 401, 403 и 503 авторизации бросает глобальный AuthorizationGuard (1.3) —
+ *   до interceptor'а дело не доходит, отказ пишет сам guard;
  * - 400 от ValidationPipe, 404/409 от сервисов, 503 от недоступной БД
  *   возникают внутри `next.handle()` — их и ловит этот interceptor.
  *

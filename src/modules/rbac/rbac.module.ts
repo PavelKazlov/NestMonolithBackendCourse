@@ -7,7 +7,6 @@ import {
 import { TypeOrmModule } from '@nestjs/typeorm';
 
 import { ReadinessRegistry } from '@/core/health/readiness.registry';
-import { AuthModule } from '@/modules/auth/auth.module';
 import { UserActivationHooks } from '@/modules/users/user-activation.hook';
 import { UsersModule } from '@/modules/users/users.module';
 import { GrantsService } from './admin/grants.service';
@@ -21,7 +20,6 @@ import {
 } from './admin/rbac-admin.controllers';
 import { RolesService } from './admin/roles.service';
 import { UserRolesService } from './admin/user-roles.service';
-import { RbacGuard } from './authorization/rbac.guard';
 import { RbacService } from './authorization/rbac.service';
 import { GrantAction } from './entities/grant-action.entity';
 import { Grant } from './entities/grant.entity';
@@ -37,17 +35,16 @@ import { RbacUserActivationHook } from './rbac-user-activation.hook';
 
 /**
  * Модуль RBAC (задание 1.1):
- * - `authorization/` — `authorize()`, `RbacGuard`, декоратор `@Authorize`;
+ * - `authorization/` — `RbacService`: решение `permission@action`;
  * - `policy/` — снимок политики в памяти, его загрузка и версия;
  * - `admin/` — административный API `/admin/rbac/*`;
  * - начальная загрузка и роль `user` при активации.
  *
- * Зависимости направлены в одну сторону: rbac → auth (AccessGuard) и
- * rbac → users (UsersService). Ни auth, ни users про RBAC не знают.
+ * Зависимости направлены в одну сторону: rbac → users (UsersService).
+ * Users про RBAC не знает.
  *
- * Экспорт `RbacService` и `RbacGuard`: модули с защищёнными операциями
- * (профиль 1.4, список пользователей 1.7) повесят `@Authorize(...)`, а guard
- * создаётся в контексте модуля-потребителя.
+ * Экспорт `RbacService`: его вызывает глобальный `AuthorizationGuard` (1.3),
+ * а обработчики — для дополнительных действий `*_any` (1.4–1.7).
  */
 @Module({
   imports: [
@@ -60,7 +57,6 @@ import { RbacUserActivationHook } from './rbac-user-activation.hook';
       UserRole,
       RbacPolicyState,
     ]),
-    AuthModule,
     UsersModule,
   ],
   controllers: [
@@ -73,7 +69,6 @@ import { RbacUserActivationHook } from './rbac-user-activation.hook';
     PolicyStore,
     PolicyWriter,
     RbacService,
-    RbacGuard,
     RbacBootstrap,
     RbacUserActivationHook,
     RolesService,
@@ -82,7 +77,7 @@ import { RbacUserActivationHook } from './rbac-user-activation.hook';
     UserRolesService,
     RbacAdminAuditInterceptor,
   ],
-  exports: [RbacService, RbacGuard, AuthModule],
+  exports: [RbacService],
 })
 export class RbacModule implements OnModuleInit, OnApplicationBootstrap {
   private readonly logger = new Logger(RbacModule.name);

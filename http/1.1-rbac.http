@@ -31,7 +31,7 @@ POST {{baseUrl}}/auth/logout
 GET {{baseUrl}}/admin/rbac/roles
 
 ########################################################################
-### 1. Обычный пользователь: 403 forbidden (нет rbac@manage).
+### 1. Обычный пользователь: 403 permission_denied (нет rbac@manage).
 ########################################################################
 
 POST {{baseUrl}}/auth/login
@@ -39,7 +39,7 @@ Content-Type: application/json
 
 { "email": "demo@example.com", "password": "{{password}}" }
 
-### 403 forbidden: без списка ролей и требуемого права в ответе.
+### 403 permission_denied: без списка ролей и требуемого права в ответе.
 GET {{baseUrl}}/admin/rbac/roles
 
 ### 403, а не 404, даже для несуществующего пользователя: право

@@ -6,7 +6,7 @@ import { DataSource } from 'typeorm';
 
 import { AuditLogger } from '@/core/audit/audit-logger';
 import { PasswordHasher } from '@/modules/auth/password/password-hasher';
-import { Authorize } from '@/modules/rbac/authorization/authorize.decorator';
+import { Authorize } from '@/modules/authorization/route-access';
 import { RbacBootstrap } from '@/modules/rbac/rbac-bootstrap';
 import { RbacModule } from '@/modules/rbac/rbac.module';
 import { UserStatus } from '@/modules/users/user.entity';
@@ -271,7 +271,7 @@ describe('RBAC 1.1 (e2e)', () => {
         'message',
         'requestId',
       ]);
-      expect(res.json()).toMatchObject({ code: 'forbidden' });
+      expect(res.json()).toMatchObject({ code: 'permission_denied' });
     });
 
     it('admin: все действия users, включая delete_any', async () => {
@@ -316,7 +316,7 @@ describe('RBAC 1.1 (e2e)', () => {
       expectError(
         await call('GET', '/test-rbac/export', adminId),
         403,
-        'forbidden',
+        'permission_denied',
       );
       await admin('PUT', `permissions/${permissions.users}`, {
         name: 'users',
@@ -337,7 +337,7 @@ describe('RBAC 1.1 (e2e)', () => {
       expectError(
         await call('GET', '/test-rbac/export', userId),
         403,
-        'forbidden',
+        'permission_denied',
       );
     });
 
@@ -345,24 +345,26 @@ describe('RBAC 1.1 (e2e)', () => {
       expectError(
         await call('GET', `/admin/rbac/users/${randomUUID()}/roles`, userId),
         403,
-        'forbidden',
+        'permission_denied',
       );
       // Валидация тела тоже не выполняется: guard раньше pipes.
       expectError(
         await call('POST', '/admin/rbac/roles', userId, { name: '!!!' }),
         403,
-        'forbidden',
+        'permission_denied',
       );
     });
 
     it('отказ пишется в аудит: actorUserId, право и операция', async () => {
       const warn = jest.spyOn(app.get(AuditLogger), 'warn');
       await call('GET', '/test-rbac/list', userId);
-      expect(warn).toHaveBeenCalledWith('rbac.access.denied', {
+      expect(warn).toHaveBeenCalledWith('authz.denied', {
+        category: 'permission_denied',
         actorUserId: userId,
         permission: 'users',
         action: 'list',
         operation: 'ProbeController.list',
+        policyVersion: await version(),
       });
       warn.mockRestore();
     });
@@ -386,7 +388,7 @@ describe('RBAC 1.1 (e2e)', () => {
       expectError(
         await call('GET', '/test-rbac/read', userId),
         503,
-        'rbac_unavailable',
+        'authorization_unavailable',
       );
       const ready = await app.inject({ method: 'GET', url: '/health/ready' });
       expect(ready.statusCode).toBe(503);
@@ -815,7 +817,7 @@ describe('RBAC 1.1 (e2e)', () => {
       expect(res.statusCode).toBe(200);
       expect(res.json()).toEqual({ userId: adminId, roleIds: [] });
       // Со следующего запроса бывший админ теряет доступ к API.
-      expectError(await admin('GET', 'roles'), 403, 'forbidden');
+      expectError(await admin('GET', 'roles'), 403, 'permission_denied');
     });
   });
 

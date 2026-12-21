@@ -3,7 +3,7 @@ import { DataSource, EntityManager } from 'typeorm';
 
 import { AuditLogger } from '@/core/audit/audit-logger';
 import { POLICY_STATE_ID } from '@/modules/rbac/rbac.constants';
-import { policyUnavailableError } from '@/modules/rbac/rbac.errors';
+import { authorizationUnavailableError } from '@/modules/rbac/rbac.errors';
 import {
   buildPolicySnapshot,
   PolicyRows,
@@ -50,7 +50,7 @@ export class PolicyStore {
    *   изменить ещё раз). Это нормально: версия только растёт, новее —
    *   значит актуальнее.
    *
-   * Ошибка загрузки → 503 `rbac_unavailable`.
+   * Ошибка загрузки → 503 `authorization_unavailable`.
    */
   async snapshotFor(version: number): Promise<PolicySnapshot> {
     const current = this.snapshot;
@@ -58,7 +58,7 @@ export class PolicyStore {
     try {
       return await this.reload();
     } catch {
-      throw policyUnavailableError();
+      throw authorizationUnavailableError();
     }
   }
 

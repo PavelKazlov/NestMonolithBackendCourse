@@ -3,26 +3,48 @@ import { HttpStatus } from '@nestjs/common';
 import { AppException } from '@/core/errors/app.exception';
 
 /**
- * Ошибки RBAC (спека 1.1, раздел 1.4). Коды машиночитаемые: клиент реагирует
- * на `code`, а не на текст.
+ * Ошибки RBAC и авторизации (спека 1.1, раздел 1.4; спека 1.3, раздел 1.3.1).
+ * Коды машиночитаемые: клиент реагирует на `code`, а не на текст.
+ *
+ * Коды задаёт спека 1.3 (до неё были `forbidden` и `rbac_unavailable`):
+ * - 403 `permission_denied` — у активного пользователя нет права;
+ * - 403 `ownership_denied` — право есть, но ресурс чужой;
+ * - 503 `authorization_unavailable` — решение нельзя принять безопасно.
  *
  * 403 без подробностей: в ответе нет ни ролей пользователя, ни требуемого
  * разрешения, ни признака существования ресурса (спека 1.3.1). Иначе по
  * отказам можно было бы изучить политику или перебрать чужие id.
  */
-export const forbiddenError = () =>
-  new AppException(HttpStatus.FORBIDDEN, 'forbidden', 'Access denied');
+export const permissionDeniedError = () =>
+  new AppException(HttpStatus.FORBIDDEN, 'permission_denied', 'Access denied');
+
+export const ownershipDeniedError = () =>
+  new AppException(HttpStatus.FORBIDDEN, 'ownership_denied', 'Access denied');
 
 /**
- * 503: актуальная политика недоступна (БД или снимок). Обработчик не
- * выполняется, старый снимок не используется (спека 1.3.1, 1.3.6).
+ * 503: актуальные данные для решения недоступны (пользователи, версия или
+ * снимок политики, конфигурация маршрута). Обработчик не выполняется, старый
+ * снимок не используется (спека 1.3.1, 1.3.6). Какая именно зависимость
+ * упала, клиенту не сообщаем — это пишется в журнал категорией.
  */
-export const policyUnavailableError = () =>
+export const authorizationUnavailableError = () =>
   new AppException(
     HttpStatus.SERVICE_UNAVAILABLE,
-    'rbac_unavailable',
-    'Access policy is temporarily unavailable',
+    'authorization_unavailable',
+    'Authorization is temporarily unavailable',
   );
+
+/**
+ * Внутренняя ошибка «политика недоступна» с категорией для журнала
+ * (спека 1.3, раздел 1.5: `rbac_version` или `rbac_snapshot`). Наружу не
+ * выходит: guard пишет категорию в аудит и отвечает общим 503.
+ */
+export class RbacUnavailableError extends Error {
+  constructor(readonly category: 'rbac_version' | 'rbac_snapshot') {
+    super(`RBAC policy unavailable: ${category}`);
+    this.name = 'RbacUnavailableError';
+  }
+}
 
 const notFound = (code: string, what: string) => () =>
   new AppException(HttpStatus.NOT_FOUND, code, `${what} not found`);

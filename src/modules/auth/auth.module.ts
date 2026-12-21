@@ -17,7 +17,6 @@ import { RegistrationAuditInterceptor } from './registration/registration-audit.
 import { RegistrationController } from './registration/registration.controller';
 import { RegistrationService } from './registration/registration.service';
 import { RegistrationSettings } from './registration/registration.settings';
-import { AccessGuard } from './session/access.guard';
 import { SessionController } from './session/session.controller';
 import { SessionService } from './session/session.service';
 import { AuthCookies } from './tokens/auth-cookies';
@@ -32,10 +31,9 @@ import { TokenService } from './tokens/token.service';
  *
  * С пользователями модуль работает только через `UsersService`.
  *
- * Экспорт `AccessGuard` и `SessionService`: другие модули (профиль 1.4,
- * RBAC admin API 1.1) подключат `@UseGuards(AccessGuard)` к своим
- * маршрутам. Guard создаётся в контексте модуля-потребителя, поэтому его
- * зависимость SessionService тоже должна быть доступна там.
+ * Экспорт `SessionService`: проверку access и пользователя вызывает
+ * глобальный `AuthorizationGuard` (1.3). Отдельного AccessGuard больше нет:
+ * его шаг стал частью единой цепочки.
  */
 @Module({
   imports: [
@@ -58,8 +56,7 @@ import { TokenService } from './tokens/token.service';
     TokenService,
     AuthCookies,
     SessionService,
-    AccessGuard,
   ],
-  exports: [AccessGuard, SessionService],
+  exports: [SessionService],
 })
 export class AuthModule {}

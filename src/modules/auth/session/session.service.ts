@@ -33,7 +33,7 @@ export function invalidSessionError(): AppException {
  * sessions: при переходе на серверные сессии сюда добавится шаг «найти
  * `auth_sessions` по `sid` из токена и убедиться, что она не отозвана», а
  * `refresh` начнёт ротировать refresh внутри сессии с reuse detection.
- * AccessGuard и контроллер при этом не изменятся.
+ * AuthorizationGuard и контроллер при этом не изменятся.
  */
 @Injectable()
 export class SessionService {

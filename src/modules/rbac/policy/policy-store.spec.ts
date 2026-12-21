@@ -85,7 +85,7 @@ describe('PolicyStore', () => {
     const error = await store.snapshotFor(2).catch((e: unknown) => e);
     expect(error).toBeInstanceOf(AppException);
     expect((error as AppException).getStatus()).toBe(503);
-    expect((error as AppException).code).toBe('rbac_unavailable');
+    expect((error as AppException).code).toBe('authorization_unavailable');
     expect(audit.warn).toHaveBeenCalledWith(
       'rbac.policy.reload_failed',
       expect.objectContaining({ previousVersion: 1 }),
